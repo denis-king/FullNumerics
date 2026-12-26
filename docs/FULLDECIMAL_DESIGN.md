@@ -1831,7 +1831,7 @@ The quick timer had a flaw: its timing loop, optimized (on-stack replacement of 
 devirtualized the delegate call to the first case it saw, so that case's lambda never left tier 0
 (FullDecimal `a + b` 40 ns instead of 7.5; `DOTNET_TieredPGO=0` or no guarded devirtualization gave
 7.5). The warm-up and the timing loop are now their own methods, not optimized: the same loop cost
-for every case. Earlier quick tables were not hit (their first case was a long one). net8.0, two
+for every case. The table of the first part shows money `+` at 0.9-1.0, so it was not hit then. net8.0, two
 runs, ratio = `decimal`'s time / FullDecimal's:
 
 | money | before 11d | after |
