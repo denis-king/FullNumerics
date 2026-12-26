@@ -59,6 +59,9 @@ public class SeriesTests
                 FullDecimal a = FullDecimal.LogByPath(x, digits, mode, 0), b = FullDecimal.LogByPath(x, digits, mode, 1);
                 Assert.AreEqual(a.Mantissa, b.Mantissa, $"Log({s}) to {digits} {mode}");
                 Assert.AreEqual(a.Scale, b.Scale, $"Log({s}) to {digits} {mode}");
+                FullDecimal g = FullDecimal.LogByPath(x, digits, mode, 2);       // stage 11g: the AGM
+                Assert.AreEqual(a.Mantissa, g.Mantissa, $"Log({s}) to {digits} {mode} by the AGM");
+                Assert.AreEqual(a.Scale, g.Scale, $"Log({s}) to {digits} {mode} by the AGM");
             }
         for (int i = 0; i < 60; i++)
         {
@@ -68,6 +71,9 @@ public class SeriesTests
             FullDecimal a = FullDecimal.LogByPath(x, digits, mode, 0), b = FullDecimal.LogByPath(x, digits, mode, 1);
             Assert.AreEqual(a, b, $"Log({x}) to {digits} {mode}");
             Assert.AreEqual(a.Scale, b.Scale);
+            FullDecimal g = FullDecimal.LogByPath(x, digits, mode, 2);
+            Assert.AreEqual(a, g, $"Log({x}) to {digits} {mode} by the AGM");
+            Assert.AreEqual(a.Scale, g.Scale);
         }
     }
 

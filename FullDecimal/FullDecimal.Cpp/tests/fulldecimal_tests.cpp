@@ -781,7 +781,7 @@ int main()
                 Expect("exp bit-burst", Show(b), Show(t), std::string(a) + " to " + std::to_string(digits));
             }
     }
-    // stage 11b: ln by Newton on the bit-burst exp against the atanh series, digit for digit
+    // stage 11b: ln by Newton on the bit-burst exp against the atanh series, digit for digit; 11g the AGM too
     {
         const char* args[] = {"1.2345678901234567890123", "0.7", "1.0001234", "0.9999", "100.5", "1E-30", "0.5", "2",
                               "1.999", "123456.789", "1E+300", "2.718281828459045235360287471352662497757"};
@@ -793,6 +793,8 @@ int main()
                 auto mode = (fullnumerics::RoundingMode)(mi++ % 7);
                 FullDecimal t = fullnumerics::detail::LogByPath(x, digits, mode, 0), b = fullnumerics::detail::LogByPath(x, digits, mode, 1);
                 Expect("ln newton", Show(b), Show(t), std::string(a) + " to " + std::to_string(digits));
+                FullDecimal g = fullnumerics::detail::LogByPath(x, digits, mode, 2);   // stage 11g: the AGM
+                Expect("ln agm", Show(g), Show(t), std::string(a) + " to " + std::to_string(digits));
             }
     }
     // stage 11b: sin / cos / tan and atan by the bit-burst paths against the series, digit for digit

@@ -294,7 +294,7 @@ namespace FullNumerics
 
         // ================================================================ logarithms
 
-        // for the tests: Log by one path (0 the series, 1 Newton on the bit-burst exp)
+        // for the tests: Log by one path (0 the series, 1 Newton on the bit-burst exp, 2 the AGM)
         internal static FullDecimal LogByPath(FullDecimal x, int digits, RoundingMode mode, int newton) => LogCore(in x, digits, mode, newton);
 
         private static FullDecimal LogCore(in FullDecimal x, int digits, RoundingMode mode, int newton = -1)
@@ -552,9 +552,73 @@ namespace FullNumerics
         internal static int Halvings(long bits, double c, double s) =>
             (int)(bits < SmallSeriesBits ? Math.Sqrt(bits) * s : Math.Pow(bits, 1.0 / 3) * c);
 
-        // newton: −1 by the threshold, 0 the series, 1 Newton (the tests compare both)
+        // ln by the AGM from this many bits, about 1800 digits (measured, stage 11g: 1.4× Newton on the
+        // bit-burst exp at 10^4 digits, 2× at 3·10^5; the series below; the crossover about 1500 digits in
+        // C++, 2500 in .NET)
+        internal const long LnAgmBits = 6000;
+
+        // ln y for y = Y·2^(−W) in [0.5, 2), Y within 1 unit, by the arithmetic-geometric mean:
+        // s = y·2^m large enough that |ln s − π / (2·AGM(1, 4/s))| ≤ 4·(8 + ln s) / s² ≤ 2^(−L−2) (Borwein and
+        // Borwein, Pi and the AGM, Theorem 7.2); AGM(1, 4/s) = AGM(s, 4) / s, so ln s = π·s / (2·AGM(s, 4)) and
+        // ln y = ln s − m·ln 2. The AGM in fixed point at F fractional bits, F cut as the values grow so that
+        // every rounded value keeps at least L + lm + 12 bits: a rounding then costs at most u = 2^(−L−lm−12)
+        // relative. a' = (a + b)/2 keeps the larger relative error of a, b plus u; b' = √(ab) their mean plus u
+        // (and u² of the product's floor); the cut u more: after K steps r ≤ 3·K·u. The true a_K ≥ M ≥ b_K, so
+        // the mean of A_K, B_K is within (A − B)/2 + r·A of M. False when the iteration does not settle
+        // (K > 64: never seen; the caller takes Newton)
+        private static bool LnAgm(FullInt y, int W, out FullInt a, out FullInt e)
+        {
+            long L = W + 2L * BitLength(W) + 16;                    // the working bits of ln s
+            long m = (L + 7 + BitLength(8 + L)) / 2 + 1;            // 2m ≥ L + 6 + log2(8 + m), s ≥ 2^(m−1)
+            long lm = BitLength(m + 1);                             // ln s ≤ m + 1 ≤ 2^lm
+            long keep = L + lm + 12;
+            long F = Math.Max(keep - (m + 1) / 2, W - m);           // b₁ = 2√s ≥ 2^((m+1)/2): keep bits
+            FullInt A = y << (int)(m - W + F);                      // s, exact
+            FullInt B = (FullInt)4 << (int)F;                       // 4, exact
+            var t = new FullInt();
+            int K = 0;
+            while (true)
+            {
+                // stop when (A − B)·2^(L+lm+2) ≤ B: (A − B) / (2B) ≤ 2^(−L−lm−3)
+                FullInt.Subtract(t, A, B);
+                if (t.Sign <= 0 || (t << (int)(L + lm + 2)) <= B) break;
+                if (++K > 64) { a = FullInt.Zero; e = FullInt.One; return false; }
+                FullInt.Multiply(t, A, B);
+                FullInt.ShiftRight(t, t, (int)F);
+                FullInt.Add(A, A, B);
+                FullInt.ShiftRight(A, A, 1);
+                B = FullInt.IntegerSqrt(t << (int)F);
+                long g = B.GetBitLength() - 1 - keep;
+                if (g > 0 && F >= g)
+                {
+                    FullInt.ShiftRight(A, A, (int)g);
+                    FullInt.ShiftRight(B, B, (int)g);
+                    F -= g;
+                }
+            }
+            // R = s / M·2^Lp, M ≈ (A + B)/2·2^(−F); ln s·2^L = π·2^Lp·R / 2^(2·Lp − L + 1)
+            long Lp = L + lm + 4;
+            FullInt M = (A + B) >> 1;
+            FullInt R = (y << (int)(m - W + F + Lp)) / M;
+            FullInt lnS = (PiFixed(Lp) * R) >> (int)(2 * Lp - L + 1);
+            LogConstants(Lp, out FullInt l2, out _);
+            FullInt aL = lnS - ((l2 * m) >> (int)(Lp - L));
+            // units of 2^(−L): the AGM's relative error times ln s·2^L ≤ (m + 1)·2^L·((A − B)/(2B) + 2r) ≤ 1/4 + 0.1;
+            // R's floor, π's 2 units and ln 2's 2m units at Lp below 1/4 together, the formula 1/4, the floors 2
+            const long eL = 5;
+            a = aL >> (int)(L - W);
+            e = (eL >> (int)(L - W)) + 1 + 2 + 1;                   // the cut to W, Y's unit (2 / y), a margin
+            return true;
+        }
+
+        // newton: −1 by the threshold, 0 the series, 1 Newton, 2 the AGM (the tests compare them)
         private static void LnCore(FullInt y, int W, int jdef, int newton, out FullInt a, out FullInt e)
         {
+            if (newton == 2 || (newton < 0 && W >= LnAgmBits))
+            {
+                if (LnAgm(y, W, out a, out e)) return;
+                newton = 1;
+            }
             if (newton == 1 || (newton < 0 && W >= LnNewtonBits))
             {
                 LnNewton(y, W, newton, out a, out e);

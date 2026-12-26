@@ -1800,9 +1800,76 @@ void LnNewton(const FullInt& y, int W, int newton, FullInt& a, FullInt& e);
 // the Newton path on the bit-burst exp from this many bits (C# LnNewtonBits); below it the series
 constexpr int64_t LnNewtonBits = 20000;   // about 6000 digits (stage 11f; 6000 bits before the faster series)
 
-// newton: -1 by the threshold, 0 the series, 1 Newton (the tests compare both)
+FullInt PiFixed(int64_t bits);
+
+// ln by the AGM from this many bits, about 1800 digits (C# LnAgmBits; measured, stage 11g: 1.4x Newton on
+// the bit-burst exp at 10^4 digits, 2x at 3 10^5; the series below; the crossover about 1500 digits in C++,
+// 2500 in .NET)
+constexpr int64_t LnAgmBits = 6000;
+
+// ln y for y = Y * 2^-W in [0.5, 2), Y within 1 unit, by the arithmetic-geometric mean (C# LnAgm):
+// s = y 2^m large enough that |ln s - pi / (2 AGM(1, 4/s))| <= 4 (8 + ln s) / s^2 <= 2^(-L-2) (Borwein and
+// Borwein, Pi and the AGM, Theorem 7.2); AGM(1, 4/s) = AGM(s, 4) / s, so ln s = pi s / (2 AGM(s, 4)) and
+// ln y = ln s - m ln 2. The AGM in fixed point at F fractional bits, F cut as the values grow so that every
+// rounded value keeps at least L + lm + 12 bits: a rounding then costs at most u = 2^-(L+lm+12) relative.
+// a' = (a + b) / 2 keeps the larger relative error of a, b plus u; b' = sqrt(a b) their mean plus u (and
+// u^2 of the product's floor); the cut u more: after K steps r <= 3 K u. The true a_K >= M >= b_K, so the
+// mean of A_K, B_K is within (A - B) / 2 + r A of M. Returns false when the iteration does not settle
+// (K > 64: never seen; the caller takes another path)
+bool LnAgm(const FullInt& y, int W, FullInt& a, FullInt& e)
+{
+    int64_t L = W + 2LL * BitLength64(W) + 16;                 // the working bits of ln s
+    int64_t m = (L + 7 + BitLength64(8 + L)) / 2 + 1;          // 2m >= L + 6 + log2(8 + m), s >= 2^(m-1)
+    int64_t lm = BitLength64(m + 1);                          // ln s <= m + 1 <= 2^lm
+    int64_t keep = L + lm + 12;
+    int64_t F = std::max<int64_t>(keep - (m + 1) / 2, W - m);  // b1 = 2 sqrt(s) >= 2^((m+1)/2): keep bits
+    FullInt A = y << (int)(m - W + F);                        // s, exact
+    FullInt B = FullInt(4) << (int)F;                         // 4, exact
+    int K = 0;
+    FullInt t;
+    while (true)
+    {
+        // stop when (A - B) 2^(L+lm+2) <= B: (A - B) / (2B) <= 2^-(L+lm+3)
+        Subtract(t, A, B);
+        if (!(t.Sign() > 0) || (t << (int)(L + lm + 2)) <= B) break;
+        if (++K > 64) return false;
+        Multiply(t, A, B);
+        ShiftRight(t, t, (int)F);
+        Add(A, A, B);
+        ShiftRight(A, A, 1);
+        B = IntegerSqrt(t << (int)F);
+        int64_t g = (int64_t)B.GetBitLength() - 1 - keep;
+        if (g > 0 && F >= g)
+        {
+            ShiftRight(A, A, (int)g);
+            ShiftRight(B, B, (int)g);
+            F -= g;
+        }
+    }
+    // R = s / M 2^Lp, M ~ (A + B) / 2 2^-F; ln s 2^L = pi 2^Lp R / 2^(2 Lp - L + 1)
+    int64_t Lp = L + lm + 4;
+    FullInt M = (A + B) >> 1;
+    FullInt R = (y << (int)(m - W + F + Lp)) / M;
+    FullInt lnS = (PiFixed(Lp) * R) >> (int)(2 * Lp - L + 1);
+    FullInt l2;
+    LogConstants(Lp, &l2, nullptr);
+    FullInt aL = lnS - ((l2 * FullInt(m)) >> (int)(Lp - L));
+    // units of 2^-L: the AGM's relative error times ln s 2^L <= (m + 1) 2^L ((A - B) / (2B) + 2 r) <= 1/4 + 0.1;
+    // R's floor pi / 2, pi's 2 units and ln 2's 2 m units at Lp below 1/4 together, the formula 1/4, the floors 2
+    int64_t eL = 5;
+    a = aL >> (int)(L - W);
+    e = FullInt((eL >> (L - W)) + 1 + 2 + 1);               // the cut to W, Y's unit (2 / y), a margin
+    return true;
+}
+
+// newton: -1 by the threshold, 0 the series, 1 Newton, 2 the AGM (the tests compare them)
 void LnCore(FullInt y, int W, int jdef, FullInt& a, FullInt& e, int newton = -1)
 {
+    if (newton == 2 || (newton < 0 && W >= LnAgmBits))
+    {
+        if (LnAgm(y, W, a, e)) return;
+        newton = 1;
+    }
     if (newton == 1 || (newton < 0 && W >= LnNewtonBits))
     {
         LnNewton(y, W, newton, a, e);

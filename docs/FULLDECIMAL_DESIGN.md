@@ -1913,10 +1913,26 @@ harness): at 1000 digits `exp` 1.00 (was 0.55), `sin` 1.00 (0.33), `atan` 1.28 (
 digits `sin` 1.78, `atan` 1.11, `exp` 1.23, `ln` 0.54. What is left: `ln` from 3000 digits (MPFR's
 AGM), and 19 to 100 digits (0.44-0.68: the fixed costs around a short series, not the series).
 
+**11g, ln by the AGM (2026-12-26):** from 6000 bits (about 1800 digits) `ln` is
+π·s / (2·AGM(s, 4)) − m·ln 2 for s = y·2^m ≥ 2^(W/2 + …): |ln s − π / (2·AGM(1, 4/s))| ≤ 4·(8 + ln s) / s²
+(Borwein and Borwein, *Pi and the AGM*, Theorem 7.2) and AGM(1, 4/s) = AGM(s, 4) / s. The AGM runs in
+fixed point whose fractional bits are cut as the values grow, so every rounded value keeps L + lm + 12
+bits; then a step adds at most 3·2^(−L−lm−12) to the relative error (the mean keeps the larger of the
+two, the geometric mean their average), and the true a_K ≥ M ≥ b_K bounds the stop: (A − B)/2 + r·A.
+π (cached, Chudnovsky) and ln 2 (cached) at L + lm + 4 bits. About 2·log₂ of the precision steps (26
+at 10⁴ digits), each a product and a square root. `LogByPath(…, 2)` and the tests compare it with the
+series digit for digit (C# and C++, 30 to 4000 digits, every mode). Newton on the bit-burst `exp` is no
+longer the default anywhere (a fallback if the AGM did not settle in 64 steps; the tests keep it).
+Measured (C++): 10⁴ digits 3.83 → 2.73 ms, 3·10⁴ 1.57×, 10⁵ 1.69×, 3·10⁵ 2×; against MPFR `ln` 0.79 at
+10⁴ digits (was 0.54), 0.61 at 3000 (0.41), `log10` 1.5 (MPFR's `log10` is slower than its `ln`), `pow`
+0.96 at 10⁴ (0.77). .NET at 10⁴ digits 4.81 → 3.40 ms. What is left of `ln` is FullInt's square root:
+65 % of the time at 10⁴ digits (`IntegerSqrt` of 66 700 bits 68 µs against 38 µs for the product of the
+halves; for the FullInt session, preview.4's `IntegerSqrt` item).
+
 **Next in stage 11** (added to the plan, §11): ~~**11b** the functions at thousands of digits by
 binary splitting~~ (done, above); **11c** `sqrt` and the division against MPFR; **11d** the small `decimal` gaps in
 .NET; **11e** `mul` of short values in C++ (done, above); ~~**11f** the functions at 100 to 10⁴ digits by
-rectangular splitting~~ (done, above); the published tables (the laptop's usual load from other sessions is
-fine for them, the user's call 2026-12-26). Optional after 11f: `ln` by an AGM from 3000 digits; the fixed costs
-of the functions at 19 to 100 digits; `Round` of a long value against libmpdec. For the FullInt session: long
+rectangular splitting~~ (done, above); ~~**11g** `ln` by the AGM~~ (done, above); the published tables (the
+laptop's usual load from other sessions is fine for them, the user's call 2026-12-26). Optional after 11g: the
+fixed costs of the functions at 19 to 100 digits; `Round` of a long value against libmpdec. For the FullInt session: long
 `ToString` / `Parse`.
