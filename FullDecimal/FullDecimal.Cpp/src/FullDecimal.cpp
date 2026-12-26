@@ -12,6 +12,7 @@
 #include <ostream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace fullnumerics {
 
@@ -1339,7 +1340,7 @@ bool TryRoundInterval(const FullInt& a, const FullInt& e, int64_t b, int32_t dig
 //   sum_{n=1..N} t_n = T / (Q 2^(q N)); the pieces multiplied, the product squared h times
 constexpr int BurstFirstBits = 16;
 constexpr int BurstHalvings = 16;              // measured (stage 11b)
-constexpr int64_t ExpBurstBits = 6000;         // about 1800 digits: the measured crossover with Taylor
+constexpr int64_t ExpBurstBits = 8000;         // about 2400 digits: the measured crossover with the series (stage 11f)
 
 void BurstSplit(int64_t a, int64_t b, const FullInt& p, int q, bool needP, FullInt& pp, FullInt& qq, FullInt& t, int64_t& count)
 {
@@ -1550,6 +1551,164 @@ void BurstSinCos(const FullInt& r, int64_t b, int64_t w, FullInt& cos, FullInt& 
     sin = s;
 }
 
+// a series this short, or this narrow, goes term by term: rectangular splitting pays when the full
+// products dominate the scalar steps (measured, stage 11f)
+constexpr int64_t RectShortTerms = 16;
+constexpr int RectMinBits = 512;
+
+// the halvings before a series: c bits^(1/3) with the series by rectangular splitting; below SmallSeriesBits
+// (about 120 digits) the former s sqrt(bits) (more halvings, the short series term by term: measured, stage 11f)
+constexpr int64_t SmallSeriesBits = 400;
+int Halvings(int64_t bits, double c, double s)
+{
+    return (int)(bits < SmallSeriesBits ? std::sqrt((double)bits) * s : std::pow((double)bits, 1.0 / 3) * c);
+}
+
+// Taylor-type series by rectangular splitting (C# RectSeries), y = Y * 2^-W in [0, 1/2), Y exact:
+//   factorial: sum_{k < N} (+-y)^k / (a(1)...a(k))      plain: sum_{k < N} (+-y)^k / a(k)
+// the powers P_i = floor(P_{i-1} Y / 2^W), i <= m ~ sqrt(N), once (pw keeps them for a second series of
+// the same y, as sin and cos), then blocks of m terms from the top by Horner in y^m: a block's terms are
+// P_i times integer cofactors over one common divisor, so a block costs one full product and one
+// division by a short integer, not m of each. N from the tail: y^N / a-part <= 2^(-W-3), the tail
+// within 1/4 unit (a(k) >= 1). err: the result's units of 2^-W, counted as it goes: P_i is at most
+// i - 1 units below y^i, each partial Horner value is below 2 * 2^W (y < 1/2), each floor 1.
+// first (X * 2^-W in [0, 1]): the sum times x (sin = y * sum, atan, atanh, sinh), within the same err
+template <class Fa>
+FullInt RectSeries(const FullInt& Y, int W, bool alternate, bool plain, Fa a, std::vector<FullInt>& pw, int64_t& err,
+                   const FullInt* first = nullptr)
+{
+    int64_t ly = (int64_t)Y.GetBitLength() - W;   // y < 2^ly, ly <= -1
+    // the plain count, an upper bound of the factorial one: 2^(ly (n - 1)) <= 2^(-W-4), terms 0..n-1
+    int64_t n = (W + 4 + (-ly) - 1) / (-ly) + 1;
+    if (!plain && n > RectShortTerms && W >= RectMinBits)
+    {
+        // the first n with 2^(ly n) / A_n <= 2^(-W-4), A_n kept as prodA 2^ea (exact enough: the margin
+        // is a factor 2 against the 2^(-W-3) claimed)
+        n = 1;
+        double prodA = 1;
+        int64_t ea = 0;
+        while (true)
+        {
+            prodA *= (double)a(n);
+            if (prodA > 0x1p500) { prodA *= 0x1p-500; ea += 500; }
+            int64_t arg = ly * n - ea + W + 4;
+            n++;
+            if (arg < -1000 || (arg <= 1000 && std::ldexp(1.0, (int)arg) <= prodA)) break;
+        }
+    }
+    if (n <= RectShortTerms || W < RectMinBits)
+    {
+        // a short series term by term until a term floors to 0: a factorial term
+        // t_k = floor(floor(t_{k-1} Y / 2^W) / a(k)) is within 4 units (2 floors, the previous error times
+        // y / a(k) <= 1/2), a plain term floor(P_k / a(k)) within 3 (P_k within 2: its floor and the previous
+        // error times y); the first zero term is then below 5 units and the rest below 5 more (y < 1/2)
+        // with first: t_0 = X, the terms x y^k / ... directly (x <= 1: the same errors)
+        FullInt sum = first ? *first : One() << W, p = sum, t;
+        if (plain && a(0) != 1) DivRem(&sum, sum, a(0));
+        int64_t k = 1;
+        for (;; k++)
+        {
+            Multiply(p, p, Y);
+            ShiftRight(p, p, W);
+            if (!plain) DivRem(&p, p, a(k));
+            else DivRem(&t, p, a(k));
+            const FullInt& term = plain ? t : p;
+            if (term.IsZero()) break;
+            if (alternate && (k & 1)) Subtract(sum, sum, term); else Add(sum, sum, term);
+        }
+        err = 4 * k + 12;
+        return sum;
+    }
+    int m = std::max(2, (int)std::lround(std::sqrt((double)n)));
+    if (m > n) m = (int)n;
+    int64_t blocks = (n + m - 1) / m;
+    int top = blocks > 1 ? m : m - 1;
+    if (pw.empty()) { pw.push_back(One() << W); pw.push_back(Y); }
+    while ((int)pw.size() <= top)
+    {
+        FullInt t;
+        Multiply(t, pw.back(), Y);
+        ShiftRight(t, t, W);
+        pw.push_back(std::move(t));
+    }
+    FullInt acc, x, q, d, t;
+    double e = 0;
+    for (int64_t b = blocks - 1; b >= 0; b--)
+    {
+        int64_t base = b * m;
+        int cnt = (int)std::min<int64_t>(m, n - base);
+        // x = sum_i (+-1)^i P_i Q_i over d: factorial Q_i = a(base+i+1)...a(base+cnt-1), d = Q_0;
+        // plain d = a(base)...a(base+cnt-1), Q_i = d / a(base+i)
+        x = FullInt();
+        double inner = 0;
+        if (!plain)
+        {
+            q = One();
+            for (int i = cnt - 1; i >= 0; i--)
+            {
+                Multiply(t, pw[i], q);
+                if (alternate && (i & 1)) Subtract(x, x, t); else Add(x, x, t);
+                if (i > 0) q = q * FullInt(a(base + i));
+            }
+            double prod = 1;
+            for (int i = 2; i < cnt; i++)
+            {
+                prod *= (double)a(base + i - 1);
+                inner += (i - 1) / (prod * (double)a(base + i));
+            }
+            d = q;
+        }
+        else
+        {
+            d = One();
+            for (int i = 0; i < cnt; i++) d = d * FullInt(a(base + i));
+            for (int i = 0; i < cnt; i++)
+            {
+                DivRem(&q, d, a(base + i));
+                Multiply(t, pw[i], q);
+                if (alternate && (i & 1)) Subtract(x, x, t); else Add(x, x, t);
+                if (i >= 2) inner += (i - 1) / (double)a(base + i);
+            }
+        }
+        if (b == blocks - 1)
+        {
+            acc = x / d;
+            e = inner + 1;
+            continue;
+        }
+        // factorial: acc = (x a(base+m) + (+-1)^m floor(P_m acc / 2^W)) / (d a(base+m))
+        // plain:     acc = x / d + (+-1)^m floor(P_m acc / 2^W)
+        Multiply(t, pw[m], acc);
+        ShiftRight(t, t, W);
+        bool minus = alternate && (m & 1);
+        if (!plain)
+        {
+            uint64_t am = a(base + m);
+            x = x * FullInt(am);
+            if (minus) Subtract(x, x, t); else Add(x, x, t);
+            double da = (double)am;
+            for (int i = 1; i < cnt; i++) da *= (double)a(base + i);
+            acc = x / (d * FullInt(am));
+            e = (e + 2.0 * (m - 1) + 1) / da + inner + 1;
+        }
+        else
+        {
+            acc = x / d;
+            if (minus) Subtract(acc, acc, t); else Add(acc, acc, t);
+            e = e + 2.0 * (m - 1) + 1 + inner + 1;
+        }
+    }
+    err = (int64_t)std::ceil(e * 1.0001) + 2;
+    if (first)
+    {
+        // x acc: acc's error times x <= 1, the floor
+        Multiply(acc, acc, *first);
+        ShiftRight(acc, acc, W);
+        err += 1;
+    }
+    return acc;
+}
+
 // e^z for z = Z * 2^-bz +- EZ * 2^-bz with about `bits` bits of relative precision:
 // e^z in [(P - E) * 2^-W, (P + E) * 2^-W] * 10^K (reduced by K ln10, halved j times, Taylor, squared)
 void ExpFixed(const FullInt& z, const FullInt& ez, int64_t bz, int64_t bits, FullInt& p, FullInt& e, int64_t& w, int64_t& k, int burst = -1)
@@ -1582,23 +1741,15 @@ void ExpFixed(const FullInt& z, const FullInt& ez, int64_t bz, int64_t bits, Ful
         return;
     }
 
-    // more halvings than terms pay: a term costs a product and a division (C# ExpFixed; stage 11)
-    int j = std::max(4, (int)(std::sqrt((double)bits) * 1.2));
+    // j halvings, the series by rectangular splitting (about 2 sqrt(n) products for n terms), j squarings:
+    // j ~ 1.8 bits^(1/3) measured best from 120 to 2400 digits, 1.2 sqrt(bits) below (C# ExpFixed; stage 11f)
+    int j = std::max(4, Halvings(bits, 1.8, 1.2));
     w = bits + 2LL * j + 40;
     int W = (int)w;
-    FullInt one = One() << W;
     FullInt y = Rescale(r, b1 + j, w);
-    FullInt s = one, t = one;
-    int64_t n = 0;
-    while (true)
-    {
-        n++;
-        Multiply(t, t, y);
-        ShiftRight(t, t, W);
-        DivRem(&t, t, (uint64_t)n);
-        if (t.IsZero()) break;
-        Add(s, s, t);
-    }
+    int64_t se;
+    std::vector<FullInt> pw;
+    FullInt s = RectSeries(Abs(y), W, y.IsNegative(), false, [](int64_t k) { return (uint64_t)k; }, pw, se);
     for (int i = 0; i < j; i++)
     {
         Multiply(s, s, s);
@@ -1611,7 +1762,7 @@ void ExpFixed(const FullInt& z, const FullInt& ez, int64_t bz, int64_t bits, Ful
         return;
     }
     FullInt mag = (p >> W) + FullInt(2);
-    FullInt comp = (One() << (j + 1)) * FullInt(4 * n + 12);
+    FullInt comp = (One() << (j + 1)) * FullInt(2 * se + 12);
     FullInt arg = RescaleUp(er * FullInt(2), b1, w);
     e = mag * (comp + arg) + FullInt(2);
 }
@@ -1638,12 +1789,16 @@ int64_t LnExtraBits(const FullDecimal& x)
     return e1 < 0 ? -e1 * 10 / 3 + 4 : 2;
 }
 
+// the square roots before ln's series: 0.7 w^(1/3) measured best with the series by rectangular splitting
+// (stage 11f; 0.5 sqrt(w) before)
+int LnHalvings(int64_t w) { return std::max(0, Halvings(w, 0.7, 0.5)); }
+
 // ln y for y = Y * 2^-W in [0.5, 2), Y within 1 unit (C# LnCore): j square roots (not near 1), then
 // 2^(j+1) atanh((y - 1)/(y + 1)), the series on |z|
 void LnNewton(const FullInt& y, int W, int newton, FullInt& a, FullInt& e);
 
 // the Newton path on the bit-burst exp from this many bits (C# LnNewtonBits); below it the series
-constexpr int64_t LnNewtonBits = 6000;
+constexpr int64_t LnNewtonBits = 20000;   // about 6000 digits (stage 11f; 6000 bits before the faster series)
 
 // newton: -1 by the threshold, 0 the series, 1 Newton (the tests compare both)
 void LnCore(FullInt y, int W, int jdef, FullInt& a, FullInt& e, int newton = -1)
@@ -1660,20 +1815,13 @@ void LnCore(FullInt y, int W, int jdef, FullInt& a, FullInt& e, int newton = -1)
     bool negative = num.IsNegative();
     FullInt z = (Abs(num) << W) / (y + one);
     FullInt z2 = (z * z) >> W;
-    FullInt sum = z, term = z, part;
-    int64_t n = 1;
-    for (uint64_t i = 3;; i += 2)
-    {
-        Multiply(term, term, z2);
-        ShiftRight(term, term, W);
-        if (term.IsZero()) break;
-        DivRem(&part, term, i);
-        Add(sum, sum, part);
-        n++;
-    }
+    // z sum z2^k / (2k + 1): the series within es, z2's floor 1 unit (d/dz2 < z), the product's floor 1
+    std::vector<FullInt> pw;
+    int64_t es;
+    FullInt sum = RectSeries(z2, W, false, true, [](int64_t k) { return (uint64_t)(2 * k + 1); }, pw, es, &z);
     if (negative) sum = -sum;
     a = sum << (j + 1);
-    e = FullInt(2 * n + 8) << (j + 1);
+    e = FullInt(es + 10) << (j + 1);
 }
 
 // ln y for y = Y * 2^-W in [0.5, 2), Y within 1 unit, by one Newton step on e^x = y (C# LnNewton):
@@ -1683,12 +1831,12 @@ void LnNewton(const FullInt& y, int W, int newton, FullInt& a, FullInt& e)
     int W0 = W / 2 + 32;
     if (W0 >= W - 16)
     {
-        LnCore(y, W, std::max(0, (int)(std::sqrt((double)W) * 0.5)), a, e, 0);
+        LnCore(y, W, LnHalvings(W), a, e, 0);
         return;
     }
     int sh = W - W0;
     FullInt a0, e0;
-    LnCore(y >> sh, W0, std::max(0, (int)(std::sqrt((double)W0) * 0.5)), a0, e0, newton == 1 ? 0 : -1);
+    LnCore(y >> sh, W0, LnHalvings(W0), a0, e0, newton == 1 ? 0 : -1);
     FullInt e0w = (e0 + FullInt(4)) << sh;
     FullInt a0w = a0 << sh;
     int64_t cerr;
@@ -1710,7 +1858,7 @@ void LnOfFixed(const FullInt& y, const FullInt& ey, int64_t w, FullInt& a, FullI
         k = y.GetBitLength() - 1 - w;
         yp = k > 0 ? y >> (int)k : y << (int)-k;
     }
-    LnCore(yp, W, std::max(0, (int)(std::sqrt((double)w) * 0.5)), a, e);
+    LnCore(yp, W, LnHalvings(w), a, e);
     e = e + ((ey << W) / (y - ey)) + One();
     if (k != 0)
     {
@@ -1738,7 +1886,7 @@ void LnFixed(const FullDecimal& x, int64_t babs, FullInt& a, FullInt& e, int64_t
         int64_t lead = d >= 2 ? static_cast<int64_t>(DivRemByPow10(m, (int)(d - 2), rem)) : static_cast<int64_t>(m) * 10;
         k = lead >= 60 ? 3 : lead >= 30 ? 2 : lead >= 15 ? 1 : 0;
     }
-    int jdef = std::max(0, (int)(std::sqrt((double)babs) * 0.5));
+    int jdef = LnHalvings(babs);
     int kbits = BitLength64(bigK < 0 ? -bigK : bigK);
     w = babs + jdef + BitLength64(babs) + kbits + 12;
     CheckBits(w + d * 10 / 3);
@@ -2399,8 +2547,10 @@ int64_t TinyBits(const FullDecimal& x)
     return ax < 0 ? -ax * 10 / 3 + 4 : 0;
 }
 
-// the bit-burst paths of sin / cos and atan from this many bits (C# TrigBurstBits)
+// atan by Newton from this many bits, sin / cos by the bit-burst method from SinBurstBits (C# TrigBurstBits,
+// SinBurstBits; stage 11f: the series with the versine doubling beats the bit-burst sin to about 170 000 digits)
 constexpr int64_t TrigBurstBits = 6000;
+constexpr int64_t SinBurstBits = 600000;
 
 }  // namespace
 namespace detail {
@@ -2412,8 +2562,10 @@ namespace {
 using detail::t_trigPath;
 
 bool UseTrigBurst(int64_t bits) { return t_trigPath == 2 || (t_trigPath == 0 && bits >= TrigBurstBits); }
+bool UseSinBurst(int64_t bits) { return t_trigPath == 2 || (t_trigPath == 0 && bits >= SinBurstBits); }
 void AtanSeries(FullInt t, int W, FullInt& a, FullInt& e);
 void AtanNewton(const FullInt& t, int W, FullInt& a, FullInt& e);
+void SinCosSeries(const FullInt& r, int64_t b1, int64_t bits, int64_t tiny, FullInt& c, FullInt& s, FullInt& eSc, int64_t& w);
 
 // atan(num / den) for num, den >= 0 with errors en, ed (C# AtanRatio)
 bool AtanRatio(const FullInt& num, const FullInt& en, const FullInt& den, const FullInt& ed, int64_t w, FullInt& a, FullInt& e)
@@ -2444,28 +2596,19 @@ void AtanSeries(FullInt t, int W, FullInt& a, FullInt& e)
 {
     int64_t w = W;
     FullInt one = One() << W;
-    int j = (t >> (W - 6)).IsZero() ? 0 : std::max(2, (int)(std::sqrt((double)w) * 0.3));   // 0.3 sqrt(w) measured best (stage 11)
+    int j = (t >> (W - 6)).IsZero() ? 0 : std::max(2, Halvings(w, 0.6, 0.3));   // measured best (stage 11f)
     for (int i = 0; i < j; i++)
     {
         FullInt root = IntegerSqrt((one + ((t * t) >> W)) << W);
         t = (t << W) / (one + root);
     }
     FullInt t2 = (t * t) >> W;
-    FullInt sum = t, term = t, part;
-    int64_t n = 1;
-    bool minus = true;
-    for (uint64_t i = 3;; i += 2)
-    {
-        Multiply(term, term, t2);
-        ShiftRight(term, term, W);
-        if (term.IsZero()) break;
-        DivRem(&part, term, i);
-        if (minus) Subtract(sum, sum, part); else Add(sum, sum, part);
-        minus = !minus;
-        n++;
-    }
+    // t sum (-t2)^k / (2k + 1): the series within es, t2's floor and the product's floor as in LnCore
+    std::vector<FullInt> pw;
+    int64_t es;
+    FullInt sum = RectSeries(t2, W, true, true, [](int64_t k) { return (uint64_t)(2 * k + 1); }, pw, es, &t);
     a = sum << j;
-    e = FullInt(2 * n + 12) << j;
+    e = FullInt(es + 14) << j;
 }
 
 // atan t for t = T * 2^-W in [0, 1], T exact, by one Newton step on tan a = t (C# AtanNewton):
@@ -2486,7 +2629,19 @@ void AtanNewton(const FullInt& t, int W, FullInt& a, FullInt& e)
     FullInt a0w = a0 << sh;
     FullInt c, sn;
     int64_t cerr;
-    BurstSinCos(a0w, W, W, c, sn, cerr);
+    int64_t tinyA = std::max<int64_t>(0, W - a0w.GetBitLength());
+    if (UseSinBurst(W) || tinyA > 8) BurstSinCos(a0w, W, W, c, sn, cerr);
+    else
+    {
+        // the series (faster than the bit-burst here), at its own scale ws > W, cut to W
+        FullInt es;
+        int64_t ws;
+        SinCosSeries(a0w, W, W, tinyA, c, sn, es, ws);
+        int cut = (int)(ws - W);
+        c = c >> cut;
+        sn = sn >> cut;
+        cerr = (int64_t)(es >> cut) + 2;
+    }
     FullInt num = ((t * c) >> W) - sn;
     FullInt den = c + ((t * sn) >> W);
     FullInt z = (num << W) / den;
@@ -2519,7 +2674,7 @@ bool SinCosTan(Fn f, const FullDecimal& x, int64_t bits, FullInt& a, FullInt& e,
     FullInt er = Abs(kq) * FullInt(2) + FullInt(2);
     int64_t tiny = std::max<int64_t>(0, b1 - r.GetBitLength());
     FullInt s, c, eSc;
-    if (UseTrigBurst(bits))
+    if (UseSinBurst(bits))
     {
         w = bits + 48 + tiny;
         int64_t cerr;
@@ -2544,10 +2699,12 @@ bool SinCosTan(Fn f, const FullDecimal& x, int64_t bits, FullInt& a, FullInt& e,
     return true;
 }
 
-// cos r, sin r by halvings, Taylor and doublings (C# SinCosSeries)
+// cos r, sin r by halvings, Taylor and doublings (C# SinCosSeries): j ~ 1.2 bits^(1/3) measured best with the
+// versine doubling (stage 11f)
 void SinCosSeries(const FullInt& r, int64_t b1, int64_t bits, int64_t tiny, FullInt& c, FullInt& s, FullInt& eSc, int64_t& w)
 {
-    int j = std::max(4, (int)(std::sqrt((double)bits) * 0.5));
+    bool versine = tiny <= 8 && bits >= SmallSeriesBits;
+    int j = std::max(4, versine ? Halvings(bits, 1.2, 0.5) : (int)(std::sqrt((double)bits) * 0.5));
     w = bits + 2LL * j + 40 + tiny;
     int W = (int)w;
     FullInt one = One() << W;
@@ -2555,19 +2712,43 @@ void SinCosSeries(const FullInt& r, int64_t b1, int64_t bits, int64_t tiny, Full
     bool neg = y.IsNegative();
     FullInt ay = Abs(y);
     FullInt y2 = (ay * ay) >> W;
-    s = ay;
-    c = one;
-    FullInt ts = ay, tc = one;
-    int64_t n = 0;
-    for (uint64_t i = 1;; i++)
+    if (versine)
     {
-        Multiply(tc, tc, y2); ShiftRight(tc, tc, W); DivRem(&tc, tc, (2 * i - 1) * (2 * i));
-        Multiply(ts, ts, y2); ShiftRight(ts, ts, W); DivRem(&ts, ts, (2 * i) * (2 * i + 1));
-        if (tc.IsZero() && ts.IsZero()) break;
-        if ((i & 1) == 1) { Subtract(c, c, tc); Subtract(s, s, ts); }
-        else { Add(c, c, tc); Add(s, s, ts); }
-        n++;
+        // the versine v = 1 - cos y: v0 = y^2 sum (-y^2)^k / (2k+2)!, then v(2a) = 2 v (2 - v), one
+        // product a doubling (the absolute error times 4 a step, as v itself); cos = 1 - v,
+        // |sin| = sqrt(v (2 - v)), the error over 2 sin (|r| >= 2^-9 here: tiny bits cover it)
+        std::vector<FullInt> pw;
+        int64_t es0;
+        FullInt sv = RectSeries(y2, W, true, false, [](int64_t k) { return (uint64_t)(2 * k + 1) * (uint64_t)(2 * k + 2); }, pw, es0);
+        FullInt v = (y2 * sv) >> (W + 1);
+        FullInt ev = FullInt(es0 + 3);   // the series, the floors, y^2 and y within a unit
+        for (int i = 0; i < j; i++)
+        {
+            FullInt vv = (v * v) >> (W - 1);
+            ShiftLeft(v, v, 2);
+            Subtract(v, v, vv);
+            ev = (ev << 2) + ((ev * ev) >> (W - 1)) + FullInt(2);
+        }
+        FullInt u = (v * ((one << 1) - v)) >> W;
+        FullInt eu = (ev << 1) + ((ev * ev) >> W) + FullInt(2);
+        FullInt low = u - eu;
+        if (low.Sign() > 0)
+        {
+            c = one - v;
+            s = IntegerSqrt(u << W);
+            FullInt es = (eu << W) / (IntegerSqrt(low << W) << 1) + FullInt(2);
+            if (neg) s = -s;
+            eSc = es > ev ? es : ev;
+            return;
+        }
     }
+    // a tiny angle (or the rare case above): both series on the shared powers of y^2, sin and cos doubled
+    // (relative 2^(2j) (2 E + 16), E the series' errors: as with 4n + 16 for the series term by term)
+    std::vector<FullInt> pw;
+    int64_t es, ec;
+    s = RectSeries(y2, W, true, false, [](int64_t k) { return (uint64_t)(2 * k) * (uint64_t)(2 * k + 1); }, pw, es, &ay);
+    c = RectSeries(y2, W, true, false, [](int64_t k) { return (uint64_t)(2 * k - 1) * (uint64_t)(2 * k); }, pw, ec);
+    int64_t eAll = std::max(es + 1, ec);
     if (neg) s = -s;
     for (int i = 0; i < j; i++)
     {
@@ -2575,7 +2756,7 @@ void SinCosSeries(const FullInt& r, int64_t b1, int64_t bits, int64_t tiny, Full
         c = (c * c - s * s) >> W;
         s = s2;
     }
-    eSc = (One() << (2 * j)) * FullInt(4 * n + 16);
+    eSc = (One() << (2 * j)) * FullInt(2 * eAll + 16);
 }
 
 bool AsinAcos(Fn f, const FullDecimal& x, int64_t bits, FullInt& a, FullInt& e, int64_t& w)
@@ -2611,18 +2792,11 @@ bool Hyperbolic(Fn f, const FullDecimal& x, int64_t bits, FullInt& a, FullInt& e
         int W = (int)w;
         FullInt xf = ToFixed(ax, w);
         FullInt x2 = (xf * xf) >> W;
-        FullInt s = xf, term = xf;
-        int64_t n = 0;
-        for (uint64_t i = 1;; i++)
-        {
-            Multiply(term, term, x2);
-            ShiftRight(term, term, W);
-            DivRem(&term, term, (2 * i) * (2 * i + 1));
-            if (term.IsZero()) break;
-            Add(s, s, term);
-            n++;
-        }
-        FullInt es = FullInt(2 * n + 6);
+        // sinh x = x sum x2^k / (2k+1)!: the series within e1, x2's floor (d/dx2 < x / 5), the product's floor
+        std::vector<FullInt> pw;
+        int64_t e1;
+        FullInt s = RectSeries(x2, W, false, false, [](int64_t i) { return (uint64_t)(2 * i) * (uint64_t)(2 * i + 1); }, pw, e1, &xf);
+        FullInt es = FullInt(e1 + 8);
         if (f == Fn::Sinh) { a = x.IsNegative() ? -s : s; e = es; return true; }
         FullInt one = One() << W;
         FullInt c = IntegerSqrt((one + ((s * s) >> W)) << W);
@@ -2659,7 +2833,15 @@ bool Hyperbolic(Fn f, const FullDecimal& x, int64_t bits, FullInt& a, FullInt& e
         k = k1;
         return true;
     }
-    ExpFixed(-z, One(), bz2, b, p2, e2, w2, k2);
+    if (e1 < p1)
+    {
+        // e^-z = 10^-k1 / (p1 2^-W): one division instead of a second exp, the same relative error
+        int W = (int)w;
+        p2 = (One() << (2 * W)) / p1;
+        e2 = (e1 << (2 * W)) / (p1 * (p1 - e1)) + FullInt(2);
+        k2 = -k1;
+    }
+    else ExpFixed(-z, One(), bz2, b, p2, e2, w2, k2);
     FullInt pk1 = Pow(FullInt(10), (int)(k1 - k2));
     a = f == Fn::Sinh ? p1 * pk1 - p2 : p1 * pk1 + p2;
     e = e1 * pk1 + e2;

@@ -1872,7 +1872,51 @@ session: C++ `Add(r, r, b)` (result aliasing an operand) of 3 words or more cost
 when result is another number (1-2 words: the same); that is why `acc += x` and `a + b` of
 different scales do not gain from 40 digits.
 
+**11f, the functions at 100 to 10⁴ digits (2026-12-26):** below the bit-burst thresholds every series
+cost a full product and a division a term. Now `Series/RectSeries.cs` (C++ `RectSeries` in
+`FullDecimal.cpp`) sums them by rectangular splitting: the powers y¹…yᵐ once (m ≈ √N), then blocks of
+m terms from the top by Horner's rule in yᵐ; a block's terms are the powers times integer cofactors
+over one common divisor, so a block costs one full product and one division by a short integer:
+about 2√N full products for N terms. Two forms: factorial coefficients (`exp`, `sin`, `cos`, `sinh`,
+the versine) and plain ones 1/(2k + 1) (`atanh` for `ln`, `atan`). Its error bound is counted as it
+goes (each power at most i − 1 units low, each partial Horner value below 2·2^W, each floor 1 unit);
+checked on 48 000 random arguments against the same series 64 bits wider: the error stays under
+2/3 of the bound. With cheaper terms fewer argument reductions pay: j ≈ c·bits^(1/3) (`exp` 1.8,
+`sin` 1.2, `ln`'s square roots 0.7, `atan` 0.6; measured in one process, the variants interleaved)
+instead of c·√bits. `sin` / `cos` double the angle by the versine v = 1 − cos (v(2a) = 2v(2 − v): one
+product a step instead of three; sin from one square root at the end, its error over 2·sin, used when
+|r| ≥ 2^(−9)). `sinh` / `cosh` of |x| ≥ 0.5 take e^(−|x|) as one division of e^|x| instead of a
+second `exp`. Below 400 bits (about 120 digits) and below 512 bits a series the former way (more
+halvings, term by term until a term floors to 0), so the short sizes keep their speed. The
+thresholds moved: `exp`'s bit-burst from 8000 bits (was 6000), `ln` by Newton from 20 000 (6000),
+`sin` / `cos` by the bit-burst from 600 000 (the series with the versine wins to about 170 000
+digits), `atan` by Newton still from 6000, its sin / cos now by the series there. New vectors:
+`trig.txt` gets 672 long cases (60 to 1000 digits, all 15 functions, every mode; MPFR's reference).
+
+Measured 2026-12-26 (laptop, other sessions light; the old code and the new built the same way and run
+alternately, three rounds each, the best; µs):
+
+| C++ | 19 digits | 100 | 300 | 1000 | 3000 |
+|---|---|---|---|---|---|
+| `exp` | 2.2 → 1.9 | 4.3 → 4.1 | 14.6 → 11.9 | 102.9 → 59.5 (1.7×) | 392 → 389 (the bit-burst both) |
+| `ln` | 1.6 → 1.6 | 5.6 → 5.5 | 20.1 → 13.3 | 105.3 → 64.4 (1.6×) | 610 → 424 (1.4×) |
+| `pow` | 4.9 → 4.8 | 11.6 → 10.7 | 33.9 → 26.1 | 201.6 → 120.3 (1.7×) | 1005 → 815 (1.2×) |
+| `sin` | 2.1 → 2.2 | 5.0 → 5.1 | 18.2 → 11.4 | 154.6 → 54.8 (2.8×) | 728 → 348 (2.1×) |
+| `atan` | 1.9 → 1.9 | 6.1 → 5.8 | 21.1 → 17.2 | 139.0 → 93.2 (1.5×) | 1026 → 524 (2.0×) |
+| `sinh(0.7)` | 3.8 → 2.2 | 8.2 → 4.3 | 27.3 → 12.3 | 198.5 → 59.8 (3.3×) | 716 → 389 (1.8×) |
+
+.NET (net8): 1000 digits `Exp` 115 → 66 µs, `Log` 136 → 80, `Pow` 243 → 145, `Sin` 183 → 67, `Atan`
+172 → 105, `Sinh` 208 → 71; 19 and 100 digits within ±5 % of before (the series as struct type
+parameters, not delegates: a delegate a term cost 7-11 % there). Against MPFR (C++, the rivals
+harness): at 1000 digits `exp` 1.00 (was 0.55), `sin` 1.00 (0.33), `atan` 1.28 (0.76), `pow` 0.86
+(0.52), `ln` 0.72 (0.45); at 3000 digits `sin` 1.28, `atan` 1.17, `exp` 1.03, `ln` 0.59; at 10⁴
+digits `sin` 1.78, `atan` 1.11, `exp` 1.23, `ln` 0.54. What is left: `ln` from 3000 digits (MPFR's
+AGM), and 19 to 100 digits (0.44-0.68: the fixed costs around a short series, not the series).
+
 **Next in stage 11** (added to the plan, §11): ~~**11b** the functions at thousands of digits by
 binary splitting~~ (done, above); **11c** `sqrt` and the division against MPFR; **11d** the small `decimal` gaps in
-.NET; **11e** `mul` of short values in C++ (code done, above); the published tables on a quiet machine. For the
-FullInt session: long `ToString` / `Parse`.
+.NET; **11e** `mul` of short values in C++ (done, above); ~~**11f** the functions at 100 to 10⁴ digits by
+rectangular splitting~~ (done, above); the published tables (the laptop's usual load from other sessions is
+fine for them, the user's call 2026-12-26). Optional after 11f: `ln` by an AGM from 3000 digits; the fixed costs
+of the functions at 19 to 100 digits; `Round` of a long value against libmpdec. For the FullInt session: long
+`ToString` / `Parse`.

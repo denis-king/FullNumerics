@@ -1877,6 +1877,24 @@ def gen_trig():
                 continue
             for d in (1, 19):
                 cases("atan", [x], d)
+    out.section("long: digits 60 to 1000 (stage 11f: the series by rectangular splitting, the versine doubling)")
+    rl = random.Random(f"{SEED}:trig-long")
+    for d in (60, 150, 400, 1000):
+        for name in one:
+            for _ in range(2):
+                if name in ("asin", "acos", "atanh"):
+                    m = rand_mantissa(rl, rl.randint(5, 25))
+                    x = (signed(rl, m), nd(m) + rl.randint(0, 2))          # |x| < 1
+                elif name == "acosh":
+                    m = rand_mantissa(rl, rl.randint(5, 25))
+                    x = (m, nd(m) - rl.randint(1, 3))                      # x >= 1
+                elif name in ("sinh", "cosh", "tanh"):
+                    m = rand_mantissa(rl, rl.randint(5, 25))
+                    x = (signed(rl, m), nd(m) + rl.randint(0, 1))          # |x| < 1: the short series too
+                else:
+                    m = rand_mantissa(rl, rl.randint(5, 25))
+                    x = (signed(rl, m), nd(m) - rl.randint(-1, 2))
+                cases(name, [x], d)
     return out
 
 

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace FullNumerics
 {
@@ -454,7 +455,7 @@ namespace FullNumerics
             FullInt er = FullInt.Abs(kq) * 2 + 2;                    // the reduction's error, units 2^(−b1)
             long tiny = Math.Max(0, b1 - r.GetBitLength());          // −log2 |r|, about
             FullInt s, c, eSc;
-            if (UseTrigBurst(bits))
+            if (UseSinBurst(bits))
             {
                 // the bit-burst path (Series/BitBurst.cs): cos r, sin r within cerr units each
                 w = bits + 48 + tiny;
@@ -481,40 +482,70 @@ namespace FullNumerics
             return true;
         }
 
-        // the bit-burst paths of sin / cos and atan from this many bits (about 1800 digits, measured,
-        // stage 11b); below them the series with halvings
+        // atan by Newton from this many bits (about 1800 digits, measured, stage 11b and 11f); below it the
+        // series with halvings
         internal const long TrigBurstBits = 6000;
+
+        // sin / cos by the bit-burst method from this many bits: the series with the versine doubling beats
+        // it to about 170 000 digits (measured, stage 11f)
+        internal const long SinBurstBits = 600000;
 
         // for the tests: 0 by the threshold, 1 the series, 2 the bit-burst paths (per thread)
         [ThreadStatic] internal static int t_trigPath;
 
         private static bool UseTrigBurst(long bits) => t_trigPath == 2 || (t_trigPath == 0 && bits >= TrigBurstBits);
 
-        // cos r, sin r by halvings, Taylor and doublings: r = R·2^(−b1), |r| ≤ π/4 + tiny
+        private static bool UseSinBurst(long bits) => t_trigPath == 2 || (t_trigPath == 0 && bits >= SinBurstBits);
+
+        // cos r, sin r by halvings, a series and doublings: r = R·2^(−b1), |r| ≤ π/4 + tiny;
+        // j ≈ 1.2·bits^(1/3) measured best with the versine doubling, 0.5·√bits with both series below
+        // SmallSeriesBits (stage 11f)
         private static void SinCosSeries(FullInt r, long b1, long bits, long tiny, out FullInt c, out FullInt s, out FullInt eSc, out long w)
         {
-            int j = Math.Max(4, (int)(Math.Sqrt(bits) * 0.5));
+            bool versine = tiny <= 8 && bits >= SmallSeriesBits;
+            int j = Math.Max(4, versine ? Halvings(bits, 1.2, 0.5) : (int)(Math.Sqrt(bits) * 0.5));
             w = bits + 2L * j + 40 + tiny;
             int W = (int)w;
             FullInt one = FullInt.One << W;
             FullInt y = Rescale(r, b1 + j, w);
-            // Taylor on |y|: sin y, cos y
             bool neg = y.IsNegative;
             FullInt ay = FullInt.Abs(y);
             FullInt y2 = (ay * ay) >> W;
-            s = new FullInt(ay);
-            c = new FullInt(one);
-            FullInt ts = new FullInt(ay), tc = new FullInt(one);
-            long n = 0;
-            for (ulong i = 1; ; i++)
+            if (versine)
             {
-                FullInt.Multiply(tc, tc, y2); FullInt.ShiftRight(tc, tc, W); FullInt.DivRem(tc, tc, (2 * i - 1) * (2 * i));
-                FullInt.Multiply(ts, ts, y2); FullInt.ShiftRight(ts, ts, W); FullInt.DivRem(ts, ts, (2 * i) * (2 * i + 1));
-                if (tc.IsZero && ts.IsZero) break;
-                if ((i & 1) == 1) { FullInt.Subtract(c, c, tc); FullInt.Subtract(s, s, ts); }
-                else { FullInt.Add(c, c, tc); FullInt.Add(s, s, ts); }
-                n++;
+                // the versine v = 1 − cos y: v₀ = y²·Σ (−y²)^k / (2k + 2)!, then v(2a) = 2v(2 − v), one product
+                // a doubling (the absolute error times 4 a step, as v itself); cos = 1 − v,
+                // |sin| = √(v(2 − v)), its error that of v(2 − v) over 2·sin (|r| ≥ 2^(−9) here: the tiny bits
+                // cover the quotient)
+                FullInt sv = RectSeries.Sum(y2, W, true, false, default(VersineTerms), null, out long es0);
+                FullInt v = (y2 * sv) >> (W + 1);
+                FullInt ev = es0 + 3;                               // the series, the floors, y² and y within a unit
+                for (int i = 0; i < j; i++)
+                {
+                    FullInt vv = (v * v) >> (W - 1);
+                    FullInt.ShiftLeft(v, v, 2);
+                    FullInt.Subtract(v, v, vv);
+                    ev = (ev << 2) + ((ev * ev) >> (W - 1)) + 2;
+                }
+                FullInt u = (v * ((one << 1) - v)) >> W;
+                FullInt eu = (ev << 1) + ((ev * ev) >> W) + 2;
+                FullInt low = u - eu;
+                if (low.Sign > 0)
+                {
+                    c = one - v;
+                    s = FullInt.IntegerSqrt(u << W);
+                    FullInt es = (eu << W) / (FullInt.IntegerSqrt(low << W) << 1) + 2;
+                    if (neg) s = -s;
+                    eSc = es > ev ? es : ev;
+                    return;
+                }
             }
+            // short, a tiny angle or the rare case above: both series on the shared powers of y², sin and
+            // cos doubled
+            var pw = new List<FullInt>();
+            s = RectSeries.Sum(y2, W, true, false, default(SinTerms), pw, out long esS, ay);
+            c = RectSeries.Sum(y2, W, true, false, default(CosTerms), pw, out long esC);
+            long eAll = Math.Max(esS + 1, esC);
             if (neg) s = -s;
             for (int i = 0; i < j; i++)
             {
@@ -522,8 +553,8 @@ namespace FullNumerics
                 c = (c * c - s * s) >> W;
                 s = s2;
             }
-            // errors: 4^j·(the Taylor errors + 1) (both functions are 1-Lipschitz)
-            eSc = (FullInt.One << (2 * j)) * (4L * n + 16);
+            // errors: 4^j·(the series' errors + 1) (both functions are 1-Lipschitz)
+            eSc = (FullInt.One << (2 * j)) * (2 * eAll + 16);
         }
 
         // atan(t) for t = T·2^(−W) ≥ 0 given as a ratio num / den (both ≥ 0, errors en, ed): atan of the
@@ -554,34 +585,23 @@ namespace FullNumerics
         {
             long w = W;
             FullInt one = FullInt.One << W;
-            int j = (t >> (W - 6)).IsZero ? 0 : Math.Max(2, (int)(Math.Sqrt(w) * 0.3));   // 0.3·√w measured best (stage 11)
+            int j = (t >> (W - 6)).IsZero ? 0 : Math.Max(2, Halvings(w, 0.6, 0.3));   // measured best (stage 11f)
             for (int i = 0; i < j; i++)
             {
                 FullInt root = FullInt.IntegerSqrt((one + ((t * t) >> W)) << W);
                 t = (t << W) / (one + root);                         // the error halves, 2 units added
             }
             FullInt t2 = (t * t) >> W;
-            FullInt sum = new FullInt(t), term = new FullInt(t), part = new FullInt();
-            long n = 1;
-            bool minus = true;
-            for (ulong i = 3; ; i += 2)
-            {
-                FullInt.Multiply(term, term, t2);
-                FullInt.ShiftRight(term, term, W);
-                if (term.IsZero) break;
-                FullInt.DivRem(part, term, i);
-                if (minus) FullInt.Subtract(sum, sum, part); else FullInt.Add(sum, sum, part);
-                minus = !minus;
-                n++;
-            }
+            // t·Σ (−t2)^k / (2k + 1): the series within es, t2's floor and the product's floor as in LnCore
+            FullInt sum = RectSeries.Sum(t2, W, true, true, default(OddTerms), null, out long es, t);
             a = sum << j;
-            e = (FullInt)(2 * n + 12) << j;
+            e = (FullInt)(es + 14) << j;
         }
 
         // atan t for t = T·2^(−W) in [0, 1] (T exact) by one Newton step on tan a = t:
         // a₀ = atan t to about W/2 + 32 bits (recursively), then
         // atan t = a₀ + atan z, z = (t·cos a₀ − sin a₀) / (cos a₀ + t·sin a₀) (exact), atan z ≈ z.
-        // The error: cos / sin within cerr units (bit-burst) through the quotient (the denominator
+        // The error: cos / sin within cerr units (the series or the bit-burst) through the quotient (the denominator
         // ≥ cos a₀ > 0.7), the floors, and |atan z − z| ≤ |z|³/3 < z² with |z| about a₀'s error.
         private static void AtanNewton(FullInt t, int W, out FullInt a, out FullInt e)
         {
@@ -598,7 +618,19 @@ namespace FullNumerics
             else AtanSeries(t >> sh, W0, out a0, out e0);
             FullInt e0w = (e0 + 1) << sh;                           // t >> sh within 1 unit at W0
             FullInt a0w = a0 << sh;
-            BitBurst.SinCos(a0w, W, W, out FullInt c, out FullInt sn, out long cerr);
+            FullInt c, sn;
+            long cerr;
+            long tinyA = Math.Max(0, W - a0w.GetBitLength());
+            if (UseSinBurst(W) || tinyA > 8) BitBurst.SinCos(a0w, W, W, out c, out sn, out cerr);
+            else
+            {
+                // the series (faster than the bit-burst here), at its own scale ws > W, cut to W
+                SinCosSeries(a0w, W, W, tinyA, out c, out sn, out FullInt es, out long ws);
+                int cut = (int)(ws - W);
+                c = c >> cut;
+                sn = sn >> cut;
+                cerr = (long)(es >> cut) + 2;
+            }
             FullInt num = ((t * c) >> W) - sn;                      // within 2·cerr + 1
             FullInt den = c + ((t * sn) >> W);                      // within 2·cerr + 1, > 0.7
             FullInt z = (num << W) / den;
@@ -741,18 +773,9 @@ namespace FullNumerics
                 int W = (int)w;
                 FullInt xf = ToFixed(in ax, w);                     // within 1
                 FullInt x2 = (xf * xf) >> W;
-                FullInt s = new FullInt(xf), term = new FullInt(xf);
-                long n = 0;
-                for (ulong i = 1; ; i++)
-                {
-                    FullInt.Multiply(term, term, x2);
-                    FullInt.ShiftRight(term, term, W);
-                    FullInt.DivRem(term, term, (2 * i) * (2 * i + 1));
-                    if (term.IsZero) break;
-                    FullInt.Add(s, s, term);
-                    n++;
-                }
-                FullInt es = (FullInt)(2 * n + 6);                  // + x's error · cosh ≤ 1.2
+                // sinh x = x·Σ x2^k / (2k + 1)!: the series within e1, x2's floor (d/dx2 < x/5), the product's floor
+                FullInt s = RectSeries.Sum(x2, W, false, false, default(SinTerms), null, out long eS, xf);
+                FullInt es = eS + 8;                                // + x's error · cosh ≤ 1.2
                 if (f == Fn.Sinh) { a = x.IsNegative ? -s : s; e = es; return true; }
                 FullInt one = FullInt.One << W;
                 FullInt c = FullInt.IntegerSqrt((one + ((s * s) >> W)) << W);   // cosh = √(1 + sinh²)
@@ -793,7 +816,18 @@ namespace FullNumerics
                 k = k1;
                 return true;
             }
-            ExpFixed(-z, FullInt.One, bz2, b, out FullInt p2, out FullInt e2, out long w2, out long k2);
+            FullInt p2, e2;
+            long k2;
+            if (e1 < p1)
+            {
+                // e^−z = 10^(−k1) / (p1·2^(−W)): one division instead of a second exp, the same relative error
+                // (|1/(p1 ± e1) − 1/p1| ≤ e1 / (p1·(p1 − e1)), the floor)
+                int W = (int)w;
+                p2 = (FullInt.One << (2 * W)) / p1;
+                e2 = (e1 << (2 * W)) / (p1 * (p1 - e1)) + 2;
+                k2 = -k1;
+            }
+            else ExpFixed(-z, FullInt.One, bz2, b, out p2, out e2, out _, out k2);
             FullInt pk1 = FullInt.Pow(10, (int)(k1 - k2));
             a = f == Fn.Sinh ? p1 * pk1 - p2 : p1 * pk1 + p2;
             e = e1 * pk1 + e2;

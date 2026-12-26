@@ -228,7 +228,7 @@ namespace FullNumerics
         // e^z ∈ [(P − E)·2^(−W), (P + E)·2^(−W)] · 10^K. The argument is reduced by K·ln10
         // (|r| ≤ 1.16), halved j times, summed by Taylor and squared back.
         // the bit-burst path (Series/BitBurst.cs) from this many bits; below it Taylor with halvings
-        internal const long ExpBurstBits = 6000;   // about 1800 digits: measured crossover (stage 11b)
+        internal const long ExpBurstBits = 8000;    // about 2400 digits: measured crossover with the series (stage 11f)
 
         private static void ExpFixed(FullInt z, FullInt ez, long bz, long bits, out FullInt p, out FullInt e, out long w, out long k) =>
             ExpFixed(z, ez, bz, bits, -1, out p, out e, out w, out k);
@@ -264,24 +264,14 @@ namespace FullNumerics
                 return;
             }
 
-            // j halvings: a Taylor term costs a product and a division, a squaring a product only,
-            // so more halvings than terms pay (1.2·√bits measured best from 19 to 5000 digits, stage 11)
-            int j = Math.Max(4, (int)(Math.Sqrt(bits) * 1.2));
+            // j halvings, the series by rectangular splitting (Series/RectSeries.cs: about 2·√n products for
+            // n terms), j squarings: j ≈ 1.8·bits^(1/3) measured best from 120 to 2400 digits, 1.2·√bits
+            // below (stage 11f)
+            int j = Math.Max(4, Halvings(bits, 1.8, 1.2));
             w = bits + 2L * j + 40;
             int W = (int)w;
-            FullInt one = FullInt.One << W;
             FullInt y = Rescale(r, b1 + j, w);        // r / 2^j at scale W
-            FullInt s = new FullInt(one), t = new FullInt(one);
-            int n = 0;
-            while (true)
-            {
-                n++;
-                FullInt.Multiply(t, t, y);
-                FullInt.ShiftRight(t, t, W);
-                FullInt.DivRem(t, t, (ulong)n);
-                if (t.IsZero) break;
-                FullInt.Add(s, s, t);
-            }
+            FullInt s = RectSeries.Sum(FullInt.Abs(y), W, y.IsNegative, false, default(FactorialTerms), null, out long se);
             for (int i = 0; i < j; i++)
             {
                 FullInt.Multiply(s, s, s);
@@ -293,11 +283,11 @@ namespace FullNumerics
                 e = p;                                   // the argument is too coarse: no decision
                 return;
             }
-            // the computation: relative 2^(j+1)·(4n + 12)·2^(−W) (Taylor with about 2 units per
-            // term, squarings doubling the relative error, the quadratic terms within the factor 2);
+            // the computation: relative 2^(j+1)·(2·se + 12)·2^(−W) (the series within se units,
+            // squarings doubling the relative error, the quadratic terms within the factor 2);
             // the argument: e^Δr − 1 ≤ 1.02·|Δr|
             FullInt mag = (p >> W) + 2;
-            FullInt comp = (FullInt.One << (j + 1)) * (4L * n + 12);
+            FullInt comp = (FullInt.One << (j + 1)) * (2 * se + 12);
             FullInt arg = RescaleUp(er * 2, b1, w);
             e = mag * (comp + arg) + 2;
         }
@@ -524,7 +514,7 @@ namespace FullNumerics
                 long lead = d >= 2 ? (long)FullInt.DivRemByPow10(m, (int)(d - 2)).Quotient : (long)m * 10;
                 k = lead >= 60 ? 3 : lead >= 30 ? 2 : lead >= 15 ? 1 : 0;
             }
-            int jdef = Math.Max(0, (int)(Math.Sqrt(babs) * 0.5));
+            int jdef = LnHalvings(babs);
             int kbits = BitLength(Math.Abs(bigK));
             w = babs + jdef + BitLength(babs) + kbits + 12;
             CheckBits(w + (long)x.Precision * 10 / 3);
@@ -547,7 +537,20 @@ namespace FullNumerics
             LnCore(y, W, jdef, -1, out a, out e);
 
         // the Newton path on the bit-burst exp from this many bits; below it the atanh series
-        internal static long LnNewtonBits = 6000;
+        // (about 6000 digits, stage 11f; 6000 bits before the faster series)
+        internal static long LnNewtonBits = 20000;
+
+        // the square roots before ln's series: 0.7·w^(1/3) measured best with the series by rectangular
+        // splitting (stage 11f; 0.5·√w before)
+        private static int LnHalvings(long w) => Math.Max(0, Halvings(w, 0.7, 0.5));
+
+        // the halvings before a series: c·bits^(1/3) with the series by rectangular splitting; below
+        // SmallSeriesBits (about 120 digits) the former s·√bits (more halvings, the short series term by
+        // term: measured, stage 11f)
+        internal const long SmallSeriesBits = 400;
+
+        internal static int Halvings(long bits, double c, double s) =>
+            (int)(bits < SmallSeriesBits ? Math.Sqrt(bits) * s : Math.Pow(bits, 1.0 / 3) * c);
 
         // newton: −1 by the threshold, 0 the series, 1 Newton (the tests compare both)
         private static void LnCore(FullInt y, int W, int jdef, int newton, out FullInt a, out FullInt e)
@@ -564,21 +567,12 @@ namespace FullNumerics
             bool negative = num.IsNegative;
             FullInt z = (FullInt.Abs(num) << W) / (y + one);                       // |z| ≤ 1/3, error ≤ 5
             FullInt z2 = (z * z) >> W;
-            FullInt sum = new FullInt(z), term = new FullInt(z), part = new FullInt();
-            long n = 1;
-            for (ulong i = 3; ; i += 2)
-            {
-                FullInt.Multiply(term, term, z2);
-                FullInt.ShiftRight(term, term, W);
-                if (term.IsZero) break;
-                FullInt.DivRem(part, term, i);
-                FullInt.Add(sum, sum, part);
-                n++;
-            }
+            // z·Σ z2^k / (2k + 1): the series within es, z2's floor 1 unit (d/dz2 < z), the product's floor 1
+            FullInt sum = RectSeries.Sum(z2, W, false, true, default(OddTerms), null, out long es, z);
             if (negative) sum = -sum;
-            // atanh's error: z's 5 units · 1/(1 − z²) ≤ 5.7, about 2 units per term
+            // atanh's error: z's 5 units · 1/(1 − z²) ≤ 5.7, the series' es + 2
             a = sum << (j + 1);
-            e = (FullInt)(2 * n + 8) << (j + 1);
+            e = (FullInt)(es + 10) << (j + 1);
         }
 
         // ln y for y = Y·2^(−W) in [0.5, 2), Y within 1 unit, by one Newton step on e^x = y:
@@ -590,11 +584,11 @@ namespace FullNumerics
             int W0 = W / 2 + 32;
             if (W0 >= W - 16)
             {
-                LnCore(y, W, Math.Max(0, (int)(Math.Sqrt(W) * 0.5)), 0, out a, out e);
+                LnCore(y, W, LnHalvings(W), 0, out a, out e);
                 return;
             }
             int sh = W - W0;
-            LnCore(y >> sh, W0, Math.Max(0, (int)(Math.Sqrt(W0) * 0.5)), newton == 1 ? 0 : -1, out FullInt a0, out FullInt e0);
+            LnCore(y >> sh, W0, LnHalvings(W0), newton == 1 ? 0 : -1, out FullInt a0, out FullInt e0);
             // y >> sh is within 2 units of y at W0: e0 + 2·2 (1/y ≤ 2) covers it
             FullInt e0w = (e0 + 4) << sh;                          // a₀'s error at W
             FullInt a0w = a0 << sh;
@@ -617,7 +611,7 @@ namespace FullNumerics
                 k = y.GetBitLength() - 1 - w;                                         // y / 2^k in [1, 2)
                 yp = k > 0 ? y >> (int)k : y << (int)-k;
             }
-            LnCore(yp, W, Math.Max(0, (int)(Math.Sqrt(w) * 0.5)), out a, out e);
+            LnCore(yp, W, LnHalvings(w), out a, out e);
             e = e + ((ey << W) / (y - ey)) + 1;
             if (k != 0)
             {
