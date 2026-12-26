@@ -98,6 +98,24 @@ void CheckAddDigits(const FullDecimal& a, const FullDecimal& b, int32_t s)
     FullDecimal::CheckDigits((da > db ? da : db) + 1);
 }
 
+// r = am ± bm with the operand of the smaller scale aligned first, into r's buffer: r may be am or bm
+// (rIsA / rIsB); a zero needs no alignment (and must not build 10^k for a far scale)
+void AlignedAddInto(FullInt& r, const FullInt& am, int32_t sa, const FullInt& bm, int32_t sb, bool rIsA, bool rIsB, bool sub)
+{
+    auto op = [sub](FullInt& x, const FullInt& y, const FullInt& z) { if (sub) Subtract(x, y, z); else Add(x, y, z); };
+    if (sa < sb ? am.IsZero() : bm.IsZero()) op(r, am, bm);
+    else if (sa < sb)
+    {
+        if (!rIsB) { MultiplyByPow10(r, am, sb - sa); op(r, r, bm); }   // r may be am: MultiplyByPow10 allows it
+        else { FullInt t; MultiplyByPow10(t, am, sb - sa); op(r, t, bm); }
+    }
+    else
+    {
+        if (!rIsA) { MultiplyByPow10(r, bm, sa - sb); op(r, am, r); }
+        else { FullInt t; MultiplyByPow10(t, bm, sa - sb); op(r, am, t); }
+    }
+}
+
 }  // namespace
 
 void Add(FullDecimal& result, const FullDecimal& a, const FullDecimal& b)
@@ -110,12 +128,8 @@ void Add(FullDecimal& result, const FullDecimal& a, const FullDecimal& b)
         return;
     }
     CheckAddDigits(a, b, s);
-    // a zero needs no alignment (and must not build 10^k for a far scale)
-    FullInt m;
-    if (sa < sb && !a.IsZero()) m = MultiplyByPow10(a.Mantissa(), sb - sa) + b.Mantissa();
-    else if (sb < sa && !b.IsZero()) m = a.Mantissa() + MultiplyByPow10(b.Mantissa(), sa - sb);
-    else m = a.Mantissa() + b.Mantissa();
-    result = FullDecimal(std::move(m), s);
+    AlignedAddInto(result.mantissa_, a.mantissa_, sa, b.mantissa_, sb, &result == &a, &result == &b, false);
+    result.scale_ = s;
 }
 
 void Subtract(FullDecimal& result, const FullDecimal& a, const FullDecimal& b)
@@ -128,11 +142,8 @@ void Subtract(FullDecimal& result, const FullDecimal& a, const FullDecimal& b)
         return;
     }
     CheckAddDigits(a, b, s);
-    FullInt m;
-    if (sa < sb && !a.IsZero()) m = MultiplyByPow10(a.Mantissa(), sb - sa) - b.Mantissa();
-    else if (sb < sa && !b.IsZero()) m = a.Mantissa() - MultiplyByPow10(b.Mantissa(), sa - sb);
-    else m = a.Mantissa() - b.Mantissa();
-    result = FullDecimal(std::move(m), s);
+    AlignedAddInto(result.mantissa_, a.mantissa_, sa, b.mantissa_, sb, &result == &a, &result == &b, true);
+    result.scale_ = s;
 }
 
 void Multiply(FullDecimal& result, const FullDecimal& a, const FullDecimal& b)

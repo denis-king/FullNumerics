@@ -712,6 +712,29 @@ static void InPlace()
         x = a; x += x;                           Expect("x += x", Show(x), dbl, w);
         x = a; x -= x;                           Expect("x -= x", Show(x), expect(FullInt(), a.Scale()), w);
         Expect("operator* scale", std::to_string((a * b).Scale()), std::to_string((int64_t)a.Scale() + b.Scale()), w);
+        // different scales: the smaller-scale operand aligned into result's buffer; b zero at a far scale
+        // sometimes (no alignment built)
+        FullDecimal c = i % 11 == 0 ? FullDecimal(FullInt(), b.Scale() + (i % 2 ? 2000 : -2000)) : b;
+        if (c.Scale() == a.Scale()) continue;
+        int64_t sm = std::max(a.Scale(), c.Scale());
+        FullInt am = a.Scale() < sm ? MultiplyByPow10(a.Mantissa(), (int)(sm - a.Scale())) : a.Mantissa();
+        FullInt cm = c.Scale() < sm ? (c.IsZero() ? FullInt() : MultiplyByPow10(c.Mantissa(), (int)(sm - c.Scale()))) : c.Mantissa();
+        std::string w2 = a.ToString() + " " + c.ToString();
+        std::string addd = expect(am + cm, sm), subd = expect(am - cm, sm), rsub = expect(cm - am, sm);
+        for (int k = 0; k < 2; k++)
+        {
+            FullDecimal r = k ? stale : FullDecimal();
+            Add(r, a, c);        Expect("Add scales", Show(r), addd, w2);
+            r = k ? stale : FullDecimal();
+            Subtract(r, a, c);   Expect("Subtract scales", Show(r), subd, w2);
+        }
+        x = a; x += c;                           Expect("+= scales (result is a)", Show(x), addd, w2);
+        x = a; x -= c;                           Expect("-= scales (result is a)", Show(x), subd, w2);
+        x = c; Add(x, a, x);                     Expect("Add scales (result is b)", Show(x), addd, w2);
+        x = c; Subtract(x, a, x);                Expect("Subtract scales (result is b)", Show(x), subd, w2);
+        x = c; x -= a;                           Expect("-= scales (b - a)", Show(x), rsub, w2);
+        Expect("+ scales", Show(a + c), addd, w2);
+        Expect("- scales", Show(a - c), subd, w2);
     }
     // the scale check before any write: an aliased result keeps its value when the scale overflows
     FullDecimal big(FullInt(7), FullDecimal::MaxScale - 1);

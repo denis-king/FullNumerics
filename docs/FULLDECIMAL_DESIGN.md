@@ -1833,8 +1833,26 @@ what costs there is not known without one), then the measured table.
 the same by FullInt's `Add` / `Subtract` into; the scale is checked before any write, so an aliased
 result keeps its value when the scale overflows. Different scales still build the aligned operand.
 Test: 3000 random pairs (up to 80 digits), a fresh result, one that held a 300-digit value, result
-aliasing a, b or both, against the mantissas' arithmetic (48 002 checks). To measure on the laptop:
-`mul` / `add` at 19-40 digits against the commit before (A/B, interleaved).
+aliasing a, b or both, against the mantissas' arithmetic (48 002 checks). Then (2026-12-26) the
+different scales too: the operand of the smaller scale is aligned by FullInt's `MultiplyByPow10`
+into result's buffer and the other added there (a temporary only when result is the operand not
+aligned); tests with different scales and zeros 2000 digits away (28 325 more checks).
+
+Measured 2026-12-26 (laptop on mains, other sessions running: A/B interleaved, three rounds each,
+the best of 15; ns per operation, a fresh result):
+
+| digits | `a * b` before → after | `a + b`, equal scales | `a + b`, scales 3 apart | `acc += x` |
+|---|---|---|---|---|
+| 9 | 17.5-17.9 → 9.4-9.6 | 18.6-19.5 → 7.9-8.4 | 29.7-30.2 → 19.2-20.3 | 16.5-17.7 → 5.9-6.1 |
+| 19 | 16.4-20.1 → 9.2-10.1 | 17.9-19.1 → 8.1-8.4 | 32.8-34.5 → 19.0-22.1 | 20.7-22.1 → 6.3-8.0 |
+| 28 | 23.6-24.3 → 13.5-18.2 | 22.5-25.6 → 8.0-9.1 | 33.7-35.4 → 20.2-22.6 | 20.8-24.7 → 6.4-6.7 |
+| 40 | 27.7-32.3 → 17.9-20.3 | 27.0-30.7 → 8.3-8.6 | 36.4-38.6 → 39.3-41.9 | 24.4-27.0 → 13.6-13.9 |
+
+Against the rivals (`fulldecimal_bench_rivals`, `mul`): 19 digits 1.03 of libmpdec (was 0.70), 1.12
+of MPFR; 40 digits 6.2 of libmpdec, 1.03 of MPFR; 100 digits 5.2 / 0.95. Found for the FullInt
+session: C++ `Add(r, r, b)` (result aliasing an operand) of 3 words or more costs 12 ns against 5
+when result is another number (1-2 words: the same); that is why `acc += x` and `a + b` of
+different scales do not gain from 40 digits.
 
 **Next in stage 11** (added to the plan, §11): ~~**11b** the functions at thousands of digits by
 binary splitting~~ (done, above); **11c** `sqrt` and the division against MPFR; **11d** the small `decimal` gaps in
