@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 
 namespace FullNumerics.DecimalBenchmarks
@@ -23,10 +24,7 @@ namespace FullNumerics.DecimalBenchmarks
             {
                 for (int i = 0; i < cases.Count; i++)
                 {
-                    var sw = Stopwatch.StartNew();
-                    int n = 0;
-                    do { cases[i].Run(); n++; } while (sw.Elapsed.TotalMilliseconds < (pass == 0 ? 30 : 60) && n < 200000);
-                    batch[i] = Math.Max(1, (int)(n / sw.Elapsed.TotalMilliseconds));    // about 1 ms
+                    batch[i] = Warm(cases[i].Run, pass == 0 ? 30 : 60);   // about 1 ms
                 }
                 Thread.Sleep(500);
             }
@@ -34,12 +32,7 @@ namespace FullNumerics.DecimalBenchmarks
             for (int round = 0; round < 15; round++)
                 for (int i = 0; i < cases.Count; i++)
                 {
-                    var run = cases[i].Run;
-                    int n = batch[i];
-                    var sw = Stopwatch.StartNew();
-                    for (int k = 0; k < n; k++) run();
-                    sw.Stop();
-                    best[i] = Math.Min(best[i], sw.Elapsed.TotalMilliseconds * 1e6 / n);
+                    best[i] = Math.Min(best[i], Loop(cases[i].Run, batch[i]));
                 }
             // bytes allocated a call (deterministic, unlike the time on a busy machine)
             var bytes = new double[cases.Count];
@@ -66,6 +59,28 @@ namespace FullNumerics.DecimalBenchmarks
                 Console.WriteLine(line);
             }
             return 0;
+        }
+
+        // the warm-up (calls a ms) and the ns a call of n calls. Their own methods, not optimized: optimized (or the Run loop's on-stack
+        // replacement), the JIT's profile saw one case's delegate and devirtualized the call to it, so
+        // that case stayed at tier 0 for good (FullDecimal a + b 40 ns instead of 7.5); the same cost
+        // of the loop for every case
+        [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.NoOptimization)]
+        private static int Warm(Action run, double ms)
+        {
+            var sw = Stopwatch.StartNew();
+            int n = 0;
+            do { run(); n++; } while (sw.Elapsed.TotalMilliseconds < ms && n < 200000);
+            return Math.Max(1, (int)(n / sw.Elapsed.TotalMilliseconds));
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.NoOptimization)]
+        private static double Loop(Action run, int n)
+        {
+            var sw = Stopwatch.StartNew();
+            for (int k = 0; k < n; k++) run();
+            sw.Stop();
+            return sw.Elapsed.TotalMilliseconds * 1e6 / n;
         }
 
         private static int Index(List<Case> cases, string op, string impl) => cases.FindIndex(c => c.Op == op && c.Impl == impl);

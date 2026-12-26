@@ -52,6 +52,12 @@ namespace FullNumerics.DecimalBenchmarks
                 Add("money a / b * c", Dec, () => SinkM = ma / mb * mc);
                 Add("money a < c", FD, () => SinkI = a < c ? 1 : 0);
                 Add("money a < c", Dec, () => SinkI = ma < mc ? 1 : 0);
+                FullDecimal e1 = FullDecimal.Parse("2.50", Inv), e2 = FullDecimal.Parse("2.5000", Inv);
+                decimal me1 = 2.50m, me2 = 2.5000m;
+                Add("money 2.50 == 2.5000", FD, () => SinkI = e1 == e2 ? 1 : 0);
+                Add("money 2.50 == 2.5000", Dec, () => SinkI = me1 == me2 ? 1 : 0);
+                Add("money Compare(p, c)", FD, () => SinkI = FullDecimal.Compare(p, c));
+                Add("money Compare(p, c)", Dec, () => SinkI = decimal.Compare(mp, mc));
                 Add("money Round(p, 2)", FD, () => SinkD = FullDecimal.Round(p, 2));
                 Add("money Round(p, 2)", Dec, () => SinkM = Math.Round(mp, 2));
                 Add("money ToString()", FD, () => SinkS = p.ToString(Inv));

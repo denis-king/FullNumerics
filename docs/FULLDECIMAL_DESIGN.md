@@ -1823,9 +1823,27 @@ of the FullInt session: `IntegerSqrt` against MPFR, the remainder from Newton's 
 two compact values whose scales differ by at most 9 align them in 128 bits directly (2^96·10^9 <
 2^126) instead of counting both values' digits first (2.50 against 2.5000; `Equals` of different
 scales goes there too). Test: 20 000 random pairs near 2^96, equal values of different scales,
-against the sign of the exact difference. Still open in 11d: `Round` and the hash need a profile on
-a quiet machine (their compact paths are already a division a word and a product mod 2^61 − 1;
-what costs there is not known without one), then the measured table.
+against the sign of the exact difference.
+
+**11d, second part (2026-12-26, measured):** `Compare` and `Equals` of two compact values take the
+signs and scales from the fields first (`CompareCompact`, inlined), the general rule out of line.
+The quick timer had a flaw: its timing loop, optimized (on-stack replacement of `Quick.Run`),
+devirtualized the delegate call to the first case it saw, so that case's lambda never left tier 0
+(FullDecimal `a + b` 40 ns instead of 7.5; `DOTNET_TieredPGO=0` or no guarded devirtualization gave
+7.5). The warm-up and the timing loop are now their own methods, not optimized: the same loop cost
+for every case. Earlier quick tables were not hit (their first case was a long one). net8.0, two
+runs, ratio = `decimal`'s time / FullDecimal's:
+
+| money | before 11d | after |
+|---|---|---|
+| `a + b` (scales 4 and 2) | 0.96 after the timer fix (was shown as 0.22) | 0.96 |
+| `a < c`, `Compare(p, c)` | 0.77-0.88 | 0.93-0.98 |
+| `2.50 == 2.5000` | 0.50-0.53 | 0.76-0.80 |
+| `Round(p, 2)` | 0.85-0.92 | 0.90 |
+| `GetHashCode` | 0.59-0.70 | 0.61-0.65 |
+
+Left as is: the hash is one product mod 2^61 − 1 by 10^−scale (what makes 2.50 and 2.5 hash alike;
+2 ns), `Round` 1 ns behind.
 
 **11e, code (2026-12-26, not measured yet: on battery):** in C++ `Multiply(result, a, b)` (and so
 `*=`, `operator*`) writes the product into result's mantissa buffer by FullInt's `Multiply` into

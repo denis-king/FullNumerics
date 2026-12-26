@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 
 namespace FullNumerics
 {
@@ -7,6 +8,28 @@ namespace FullNumerics
     {
         /// <summary>−1, 0 or 1 as left is below, equal to or above right, by value.</summary>
         public static int Compare(FullDecimal left, FullDecimal right)
+        {
+            if (left._big is null && right._big is null) return CompareCompact(in left, in right);
+            return CompareGeneral(in left, in right);
+        }
+
+        // both compact (stage 11d): the signs and scales from the fields; scales at most 9 apart aligned
+        // in 128 bits, farther ones by the general rule
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static int CompareCompact(in FullDecimal left, in FullDecimal right)
+        {
+            int sl = (left._lo | left._hi) == 0 ? 0 : 1 - ((left._ss & 1) << 1);
+            int sr = (right._lo | right._hi) == 0 ? 0 : 1 - ((right._ss & 1) << 1);
+            if (sl != sr) return sl < sr ? -1 : 1;
+            if (sl == 0) return 0;
+            int d = (left._ss >> 1) - (right._ss >> 1);
+            if (d == 0) return sl * Compact96.CompareMagnitude(left._hi, left._lo, right._hi, right._lo);
+            if ((uint)(d + 9) <= 18) return sl * CompareCompactNear(in left, in right, d);
+            return CompareGeneral(in left, in right);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static int CompareGeneral(in FullDecimal left, in FullDecimal right)
         {
             // D5: by sign, then by the adjusted exponent (digits − scale), only then aligned - never a
             // subtraction across a far scale difference (1E-1073741760 against 1E+1073741760)
@@ -88,8 +111,12 @@ namespace FullNumerics
         /// <summary>Equal by value: 1.5 equals 1.50; zeros of any scale are equal.</summary>
         public bool Equals(FullDecimal other)
         {
-            if (_big is null && other._big is null && _ss == other._ss) return _lo == other._lo && _hi == other._hi;
-            return Compare(this, other) == 0;
+            if (_big is null && other._big is null)
+            {
+                if (_ss == other._ss) return _lo == other._lo && _hi == other._hi;
+                return CompareCompact(in this, in other) == 0;
+            }
+            return CompareGeneral(in this, in other) == 0;
         }
 
         /// <summary>True only for a FullDecimal of the same value (design A9).</summary>
