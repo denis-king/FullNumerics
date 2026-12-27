@@ -268,9 +268,10 @@ namespace FullNumerics
 
             // j halvings, the series by rectangular splitting (Series/RectSeries.cs: about 2·√n products for
             // n terms), j squarings: j ≈ 1.8·bits^(1/3) measured best from 120 to 2400 digits, 1.2·√bits
-            // below (stage 11f)
+            // below (stage 11f); 16 guard bits above the error's 2j (Ziv's retry below 2^(−32); 40 cost a word
+            // at 19 digits: stage 11i)
             int j = Math.Max(4, Halvings(bits, 1.8, 1.2));
-            w = bits + 2L * j + 40;
+            w = bits + 2L * j + 16;
             int W = (int)w;
             FullInt y = Rescale(r, b1 + j, w);        // r / 2^j at scale W
             FullInt s = RectSeries.Sum(FullInt.Abs(y), W, y.IsNegative, false, default(FactorialTerms), null, out long se);

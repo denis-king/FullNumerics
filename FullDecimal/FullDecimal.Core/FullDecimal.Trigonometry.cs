@@ -436,10 +436,20 @@ namespace FullNumerics
             // k = round(x / (π/2)) exactly enough: π to the integer bits of x plus 64 (with 64 bits alone
             // a huge x would get a wrong k and a huge r)
             long axe = x.Precision - 1 - x.Scale;
-            long pk = 64 + (axe > 0 ? axe * 10 / 3 + 8 : 0);
-            FullInt hp64 = PiFixed(pk) >> 1;
-            FullInt ax64 = ToFixed(Abs(x), pk);
-            FullInt kq = (ax64 + (hp64 >> 1)) / hp64;
+            FullInt kq;
+            if (axe <= 9)
+            {
+                // in double for |x| < 10^10: x·2^30 within 1, the quotient within 10^−5 (a k one off at a tie
+                // only moves r a little further)
+                kq = new FullInt((long)Math.Round((double)ToFixed(Abs(x), 30) / (1.5707963267948966 * (1 << 30)), MidpointRounding.AwayFromZero));
+            }
+            else
+            {
+                long pk = 64 + axe * 10 / 3 + 8;
+                FullInt hp64 = PiFixed(pk) >> 1;
+                FullInt ax64 = ToFixed(Abs(x), pk);
+                kq = (ax64 + (hp64 >> 1)) / hp64;
+            }
             if (x.IsNegative) kq = -kq;
             int kb = (int)kq.GetBitLength();
             long b1 = bits + kb + 16;
@@ -498,13 +508,14 @@ namespace FullNumerics
         private static bool UseSinBurst(long bits) => t_trigPath == 2 || (t_trigPath == 0 && bits >= SinBurstBits);
 
         // cos r, sin r by halvings, a series and doublings: r = R·2^(−b1), |r| ≤ π/4 + tiny;
-        // j ≈ 1.2·bits^(1/3) measured best with the versine doubling, 0.5·√bits with both series below
-        // SmallSeriesBits (stage 11f)
+        // j ≈ 1.2·bits^(1/3) measured best with the versine doubling (stage 11f), 0.8·√bits below
+        // SmallSeriesBits (stage 11i; the versine at every size unless the angle is tiny); 16 guard bits
+        // above the error's 2j (Ziv's retry below 2^(−32); 40 cost a word at 19 digits)
         private static void SinCosSeries(FullInt r, long b1, long bits, long tiny, out FullInt c, out FullInt s, out FullInt eSc, out long w)
         {
-            bool versine = tiny <= 8 && bits >= SmallSeriesBits;
-            int j = Math.Max(4, versine ? Halvings(bits, 1.2, 0.5) : (int)(Math.Sqrt(bits) * 0.5));
-            w = bits + 2L * j + 40 + tiny;
+            bool versine = tiny <= 8;
+            int j = Math.Max(4, versine ? Halvings(bits, 1.2, 0.8) : (int)(Math.Sqrt(bits) * 0.5));
+            w = bits + 2L * j + 16 + tiny;
             int W = (int)w;
             FullInt one = FullInt.One << W;
             FullInt y = Rescale(r, b1 + j, w);
@@ -519,14 +530,24 @@ namespace FullNumerics
                 // cover the quotient)
                 FullInt sv = RectSeries.Sum(y2, W, true, false, default(VersineTerms), null, out long es0);
                 FullInt v = (y2 * sv) >> (W + 1);
-                FullInt ev = es0 + 3;                               // the series, the floors, y² and y within a unit
+                // ev in a word while 4·ev + 2 fits and ev² < 2^(W−1) (its square's term is 0 then)
+                ulong evw = (ulong)es0 + 3;                         // the series, the floors, y² and y within a unit
+                FullInt? evBig = null;
+                FullInt vv = new FullInt(), v4 = new FullInt();
                 for (int i = 0; i < j; i++)
                 {
-                    FullInt vv = (v * v) >> (W - 1);
-                    FullInt.ShiftLeft(v, v, 2);
-                    FullInt.Subtract(v, v, vv);
-                    ev = (ev << 2) + ((ev * ev) >> (W - 1)) + 2;
+                    FullInt.Multiply(vv, v, v);
+                    FullInt.ShiftRight(vv, vv, W - 1);
+                    FullInt.ShiftLeft(v4, v, 2);
+                    FullInt.Subtract(v, v4, vv);
+                    if (evBig is null && evw < 1UL << 60 && W > 121) evw = 4 * evw + 2;
+                    else
+                    {
+                        evBig ??= new FullInt(evw);
+                        evBig = (evBig << 2) + ((evBig * evBig) >> (W - 1)) + 2;
+                    }
                 }
+                FullInt ev = evBig ?? new FullInt(evw);
                 FullInt u = (v * ((one << 1) - v)) >> W;
                 FullInt eu = (ev << 1) + ((ev * ev) >> W) + 2;
                 FullInt low = u - eu;
@@ -534,7 +555,7 @@ namespace FullNumerics
                 {
                     c = one - v;
                     s = FullInt.IntegerSqrt(u << W);
-                    FullInt es = (eu << W) / (FullInt.IntegerSqrt(low << W) << 1) + 2;
+                    FullInt es = VersineSinError(eu, low, W);
                     if (neg) s = -s;
                     eSc = es > ev ? es : ev;
                     return;
@@ -550,11 +571,28 @@ namespace FullNumerics
             for (int i = 0; i < j; i++)
             {
                 FullInt s2 = (s * c) >> (W - 1);
-                c = (c * c - s * s) >> W;
+                c = ((c - s) * (c + s)) >> W;                      // c² − s² exactly, one product fewer
                 s = s2;
             }
             // errors: 4^j·(the series' errors + 1) (both functions are 1-Lipschitz)
             eSc = (FullInt.One << (2 * j)) * (2 * eAll + 16);
+        }
+
+        // sin's error from the versine: eu·2^W / (2·√(low·2^W)) + 2 units, √ from below in double when eu
+        // and the quotient fit (low ≥ 2^(W−20) here: |r| ≥ 2^(−9)), else exactly
+        private const double Eps50 = 8.8817841970012523E-16;     // 2^−50
+
+        private static FullInt VersineSinError(FullInt eu, FullInt low, int W)
+        {
+            long lb = low.GetBitLength();
+            if (eu.GetBitLength() <= 60 && W - lb <= 40)
+            {
+                int sh = (int)Math.Max(0, lb - 62);
+                double ld = (double)(ulong)(low >> sh) * (1 - Eps50);      // low·2^(−sh), from below
+                double q = Math.Sqrt(Math.Pow(2, W - sh) / ld) * (1 + Eps50);   // √(2^W / low), from above
+                return new FullInt((long)Math.Ceiling((double)(ulong)eu * (1 + Eps50) * q / 2) + 3);
+            }
+            return (eu << W) / (FullInt.IntegerSqrt(low << W) << 1) + 2;
         }
 
         // atan(t) for t = T·2^(−W) ≥ 0 given as a ratio num / den (both ≥ 0, errors en, ed): atan of the

@@ -1985,10 +1985,39 @@ Against MPFR (C++, MPFR / FullDecimal: above 1 we are faster):
 What is left below MPFR: `sin` / `cos` at 19 to 300 digits, `exp` at 19 and 300, `pow` at 19 (`ln` and
 `exp` both at their shortest).
 
+**11i, `sin` / `cos` at 19 to 300 digits (2026-12-27):** profiled (19 digits: the two series 45 %, the
+3-product doublings 18 %; 150 to 300 digits with the versine: its series 45 %, the doublings 20 %, the two
+`IntegerSqrt` at the end 20 %). So:
+
+- the versine doubling at every size unless the angle is tiny (j = 0.8·√bits below 400 bits, measured);
+  the error of `v` counted in a word while 4·ev + 2 fits (no FullInt operations on it a step);
+- sin's error bound from the versine (eu·2^W / (2·√(low·2^W))) with the root from below in double: the
+  second `IntegerSqrt` is gone (exact formula kept when eu or the quotient does not fit);
+- the old doubling: c² − s² as (c − s)(c + s), one product fewer and the same integer;
+- k = round(x / (π/2)) in double for |x| < 10^10;
+- `exp` and `sin` / `cos` carried 40 guard bits above the error's 2j on top of `StartBits`' 24: Ziv's
+  retry needs far fewer, and at 19 digits the 40 cost a word (141 bits against 125). Now 16 (a retry below
+  2^(−32)): `sin` at 19 digits 1.27×, `exp` 1.26×.
+
+Checked on 15 000 random angles (60 to 2000 bits, tiny ones too) against the bit-burst at w + 64 bits: the
+worst below 1/2 of the bound. C++, old and new alternated, µs:
+
+| op | 19 digits | 50 | 100 | 300 | 1000 |
+|---|---|---|---|---|---|
+| sin | 1.74 → 1.54 | 2.42 → 1.99 | 4.35 → 2.94 | 12.8 → 10.2 | 55.5 → 51.8 |
+| cos | 1.67 → 1.48 | 2.47 → 1.88 | 4.29 → 2.79 | 12.3 → 9.56 | 54.3 → 50.3 |
+| tan | 2.06 → 1.67 | 2.77 → 2.19 | 4.49 → 3.13 | 11.7 → 9.87 | 58.0 → 50.4 |
+| exp | 1.35 → 1.07 | 1.75 → 1.52 | 2.39 → 2.42 | 11.1 → 9.51 | 57.7 → 55.3 |
+
+.NET: `sin` / `cos` / `tan` 1.1 to 1.5×, `exp` 1.05 to 1.23×. Against MPFR (C++): `sin` 0.63, 0.79, 0.83,
+0.76, 1.07 at 19, 50, 100, 300, 1000 digits (was 0.58, 0.62, 0.57, 0.66, 1.00); `exp` 0.97, 1.00, 1.11,
+0.80, 0.97. What is left at 19 digits is mostly FullInt's `IntegerSqrt` at a few words (260 to 800 bits:
+10 times a product, 3 to 4 times a division; for the FullInt session) and the fixed costs around it.
+
 **Next in stage 11** (added to the plan, §11): ~~**11b** the functions at thousands of digits by
 binary splitting~~ (done, above); **11c** `sqrt` and the division against MPFR; **11d** the small `decimal` gaps in
 .NET; **11e** `mul` of short values in C++ (done, above); ~~**11f** the functions at 100 to 10⁴ digits by
 rectangular splitting~~ (done, above); ~~**11g** `ln` by the AGM~~ (done, above); the published tables (the
-laptop's usual load from other sessions is fine for them, the user's call 2026-12-26). Optional after 11h:
-`sin` / `cos` and `exp` at 19 to 300 digits (above); `Round` of a long value against libmpdec. For the FullInt session: long
+laptop's usual load from other sessions is fine for them, the user's call 2026-12-26). Optional after 11i:
+`exp` at 300 digits (0.80 of MPFR), `pow` at 19 (0.67); `Round` of a long value against libmpdec. For the FullInt session: long
 `ToString` / `Parse`.

@@ -1793,7 +1793,7 @@ void ExpFixed(const FullInt& z, const FullInt& ez, int64_t bz, int64_t bits, Ful
     // j halvings, the series by rectangular splitting (about 2 sqrt(n) products for n terms), j squarings:
     // j ~ 1.8 bits^(1/3) measured best from 120 to 2400 digits, 1.2 sqrt(bits) below (C# ExpFixed; stage 11f)
     int j = std::max(4, Halvings(bits, 1.8, 1.2));
-    w = bits + 2LL * j + 40;
+    w = bits + 2LL * j + 16;   // 16 guard bits above the error's 2j (Ziv's retry below 2^-32; stage 11i)
     int W = (int)w;
     FullInt y = Rescale(r, b1 + j, w);
     int64_t se;
@@ -2888,10 +2888,16 @@ void SinCosSeries(const FullInt& r, int64_t b1, int64_t bits, int64_t tiny, Full
 bool SinCosTan(Fn f, const FullDecimal& x, int64_t bits, FullInt& a, FullInt& e, int64_t& w)
 {
     int64_t axe = x.Precision() - 1 - x.Scale();
-    int64_t pk = 64 + (axe > 0 ? axe * 10 / 3 + 8 : 0);
-    FullInt hp64 = PiFixed(pk) >> 1;
-    FullInt ax64 = ToFixed(Abs(x), pk);
-    FullInt kq = (ax64 + (hp64 >> 1)) / hp64;
+    FullInt kq;
+    if (axe <= 9)   // in double for |x| < 10^10 (C# SinCosTan): x 2^30 within 1, the quotient within 10^-5
+        kq = FullInt(static_cast<long long>(std::llround(static_cast<double>(ToFixed(Abs(x), 30)) / (1.5707963267948966 * (1 << 30)))));
+    else
+    {
+        int64_t pk = 64 + axe * 10 / 3 + 8;
+        FullInt hp64 = PiFixed(pk) >> 1;
+        FullInt ax64 = ToFixed(Abs(x), pk);
+        kq = (ax64 + (hp64 >> 1)) / hp64;
+    }
     if (x.IsNegative()) kq = -kq;
     int kb = (int)kq.GetBitLength();
     int64_t b1 = bits + kb + 16;
@@ -2932,13 +2938,30 @@ bool SinCosTan(Fn f, const FullDecimal& x, int64_t bits, FullInt& a, FullInt& e,
     return true;
 }
 
+// sin's error from the versine (C# VersineSinError): eu 2^W / (2 sqrt(low 2^W)) + 2 units, the root from below
+// in double when eu and the quotient fit (low >= 2^(W-20) here: |r| >= 2^-9), else exactly
+FullInt VersineSinError(const FullInt& eu, const FullInt& low, int W)
+{
+    int64_t lb = low.GetBitLength();
+    if (eu.GetBitLength() <= 60 && W - lb <= 40)
+    {
+        constexpr double eps = 0x1p-50;
+        int sh = (int)std::max<int64_t>(0, lb - 62);
+        double ld = static_cast<double>(static_cast<uint64_t>(low >> sh)) * (1 - eps);      // low 2^-sh, from below
+        double q = std::sqrt(std::ldexp(1.0, W - sh) / ld) * (1 + eps);                    // sqrt(2^W / low), from above
+        return FullInt(static_cast<long long>(std::ceil(static_cast<double>(static_cast<uint64_t>(eu)) * (1 + eps) * q / 2)) + 3);
+    }
+    return (eu << W) / (IntegerSqrt(low << W) << 1) + FullInt(2);
+}
+
 // cos r, sin r by halvings, Taylor and doublings (C# SinCosSeries): j ~ 1.2 bits^(1/3) measured best with the
-// versine doubling (stage 11f)
+// versine doubling (stage 11f), 0.8 sqrt(bits) below SmallSeriesBits (stage 11i: the versine at every size
+// unless the angle is tiny); 16 guard bits above the error's 2j (Ziv's retry below 2^-32; 40 cost a word)
 void SinCosSeries(const FullInt& r, int64_t b1, int64_t bits, int64_t tiny, FullInt& c, FullInt& s, FullInt& eSc, int64_t& w)
 {
-    bool versine = tiny <= 8 && bits >= SmallSeriesBits;
-    int j = std::max(4, versine ? Halvings(bits, 1.2, 0.5) : (int)(std::sqrt((double)bits) * 0.5));
-    w = bits + 2LL * j + 40 + tiny;
+    bool versine = tiny <= 8;
+    int j = std::max(4, versine ? Halvings(bits, 1.2, 0.8) : (int)(std::sqrt((double)bits) * 0.5));
+    w = bits + 2LL * j + 16 + tiny;
     int W = (int)w;
     FullInt one = One() << W;
     FullInt y = Rescale(r, b1 + j, w);
@@ -2954,14 +2977,24 @@ void SinCosSeries(const FullInt& r, int64_t b1, int64_t bits, int64_t tiny, Full
         int64_t es0;
         FullInt sv = RectSeries(y2, W, true, false, [](int64_t k) { return (uint64_t)(2 * k + 1) * (uint64_t)(2 * k + 2); }, pw, es0);
         FullInt v = (y2 * sv) >> (W + 1);
-        FullInt ev = FullInt(es0 + 3);   // the series, the floors, y^2 and y within a unit
+        // ev in a word while 4 ev + 2 fits and ev^2 < 2^(W-1) (its square's term is 0 then)
+        uint64_t evw = (uint64_t)es0 + 3;   // the series, the floors, y^2 and y within a unit
+        bool evInWord = true;
+        FullInt ev, vv, v4, t;
         for (int i = 0; i < j; i++)
         {
-            FullInt vv = (v * v) >> (W - 1);
-            ShiftLeft(v, v, 2);
-            Subtract(v, v, vv);
-            ev = (ev << 2) + ((ev * ev) >> (W - 1)) + FullInt(2);
+            Multiply(t, v, v);
+            ShiftRight(vv, t, W - 1);
+            ShiftLeft(v4, v, 2);
+            Subtract(v, v4, vv);
+            if (evInWord && evw < (1ull << 60) && W > 121) evw = 4 * evw + 2;
+            else
+            {
+                if (evInWord) { ev = FullInt(evw); evInWord = false; }
+                ev = (ev << 2) + ((ev * ev) >> (W - 1)) + FullInt(2);
+            }
         }
+        if (evInWord) ev = FullInt(evw);
         FullInt u = (v * ((one << 1) - v)) >> W;
         FullInt eu = (ev << 1) + ((ev * ev) >> W) + FullInt(2);
         FullInt low = u - eu;
@@ -2969,7 +3002,7 @@ void SinCosSeries(const FullInt& r, int64_t b1, int64_t bits, int64_t tiny, Full
         {
             c = one - v;
             s = IntegerSqrt(u << W);
-            FullInt es = (eu << W) / (IntegerSqrt(low << W) << 1) + FullInt(2);
+            FullInt es = VersineSinError(eu, low, W);
             if (neg) s = -s;
             eSc = es > ev ? es : ev;
             return;
@@ -2986,7 +3019,7 @@ void SinCosSeries(const FullInt& r, int64_t b1, int64_t bits, int64_t tiny, Full
     for (int i = 0; i < j; i++)
     {
         FullInt s2 = (s * c) >> (W - 1);
-        c = (c * c - s * s) >> W;
+        c = ((c - s) * (c + s)) >> W;   // c^2 - s^2 exactly, one product fewer
         s = s2;
     }
     eSc = (One() << (2 * j)) * FullInt(2 * eAll + 16);
