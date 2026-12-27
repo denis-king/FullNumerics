@@ -83,15 +83,18 @@ namespace FullNumerics
 		// The native library may be missing or unusable on a given machine (another platform
 		// than it was built for, a package without the native asset, a blocked file). One cheap
 		// call proves it loads and runs; if it does not, the managed core is used instead, so
-		// the library keeps working everywhere, only slower.
+		// the library keeps working everywhere, only slower. Six words: the x86 core adds up to
+		// four in managed code, and a one-word probe passed there without the native library.
 		private static IFullIntCore NativeOrManaged(Func<IFullIntCore> createNative)
 		{
 			try
 			{
 				var core = createNative();
-				Span<ulong> a = stackalloc ulong[] { ulong.MaxValue }, b = stackalloc ulong[] { 3 }, r = stackalloc ulong[2];
+				Span<ulong> a = stackalloc ulong[6], b = stackalloc ulong[6], r = stackalloc ulong[7];
+				a[5] = ulong.MaxValue;
+				b[5] = 3;
 				core.Add(a, b, r);
-				if (r[0] == 1 && r[1] == 2)
+				if (r[0] == 0 && r[4] == 0 && r[5] == 1 && r[6] == 2)
 				{
 					return core;
 				}

@@ -64,3 +64,26 @@ namespace FullNumerics.Tests
     }
 #endif
 }
+
+namespace FullNumerics.Tests
+{
+    /// <summary>
+    /// Whether a native library was built next to the tests: a build with -p:FullIntSkipNative=true
+    /// (the CI step for platforms without one, as browser-wasm) has none, and the factory must then
+    /// pick the managed core.
+    /// </summary>
+    internal static class NativeFiles
+    {
+        public const string Win64 = "FullIntOperations_win_x64.dll";
+        public const string Win32 = "FullIntOperations_win_x86.dll";
+
+        public static bool Present(string file)
+        {
+            string dir = System.AppContext.BaseDirectory;
+            if (System.IO.File.Exists(System.IO.Path.Combine(dir, file))) return true;
+            string runtimes = System.IO.Path.Combine(dir, "runtimes");
+            return System.IO.Directory.Exists(runtimes)
+                && System.IO.Directory.GetFiles(runtimes, file, System.IO.SearchOption.AllDirectories).Length > 0;
+        }
+    }
+}

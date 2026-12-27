@@ -39,8 +39,9 @@ namespace FullNumerics.Tests
                 : linuxArm ? typeof(FullIntCoreNativeArm32)
 #endif
                 : !windows ? typeof(FullIntCoreManaged)
-                : arch == System.Runtime.InteropServices.Architecture.X64 ? typeof(FullIntCoreNative64)
-                : arch == System.Runtime.InteropServices.Architecture.X86 ? typeof(FullIntCoreNative32)
+                // a build without the native library (-p:FullIntSkipNative=true): the managed core
+                : arch == System.Runtime.InteropServices.Architecture.X64 ? (NativeFiles.Present(NativeFiles.Win64) ? typeof(FullIntCoreNative64) : typeof(FullIntCoreManaged))
+                : arch == System.Runtime.InteropServices.Architecture.X86 ? (NativeFiles.Present(NativeFiles.Win32) ? typeof(FullIntCoreNative32) : typeof(FullIntCoreManaged))
                 : typeof(FullIntCoreManaged);
             Assert.AreEqual(expected, core.GetType(),
                 $"process: {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}, framework: {System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}");

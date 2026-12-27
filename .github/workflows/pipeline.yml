@@ -62,6 +62,11 @@ jobs:
       - name: .NET 8 tests in a 32-bit process (the x86 kernels)
         if: matrix.arch == 'x86'
         run: dotnet test FullInt.Tests -c Release -f net8.0 --arch x86
+      # a 32-bit process with no native library, as in the browser (browser-wasm): the managed core
+      # must be picked and nothing may touch the native one (preview.3 threw DllNotFoundException)
+      - name: .NET 8 tests in a 32-bit process without the native library
+        if: matrix.arch == 'x86'
+        run: dotnet test FullInt.Tests -c Release -f net8.0 --arch x86 -p:FullIntSkipNative=true -o "$RUNNER_TEMP/x86-nonative"
       - name: The native libraries for the package (win-x64, win-x86)
         if: matrix.arch == 'x64'
         run: dotnet build FullInt.AsmForNet -c Release -p:FullIntNativeRid=win-x64

@@ -35,7 +35,7 @@ Tested on Windows: .NET 8 x64 (asm and managed), .NET Framework 4.8 x64 (asm and
 | `win-x86` | x86 (32-bit) asm, a port of the x64 kernels (`Sources/x86`) | NASM `-f win32 --prefix _` + MSVC `link.exe` (`Hostx64\x86`) | ✅ all kernels; built next to win-x64 |
 | `linux-arm` (ARMv7, armhf) | ARMv7 asm (`Sources/arm32`, GNU syntax, ARM state, `umaal`): every kernel the engines use | gcc (`cc -shared -nostdlib`) → `libFullIntOperations_linux_arm.so`; the C++ library adds `CppGeneric.s` (jumps to the portable kernels) | ✅ C# (145 tests) and C++ (kernels against the portable ones, the library against GMP), natively on Neoverse-N1 in AArch32 (an armhf container on the cloud machine) |
 | `linux-musl-*`, `ios-*`, `android-*`, others | managed fallback | — | ✅ complete (all tests pass on it) |
-| `browser-wasm` | managed fallback (a 32-bit process) | — | ✅ from the version after 1.0.0-preview.3, checked in Chrome against `BigInteger` (not by the test suite). 1.0.0-preview.3 throws `DllNotFoundException` in a type initializer on most operations: set `FULLINT_CPU=baseline` in the environment before the first one |
+| `browser-wasm` | managed fallback (a 32-bit process) | — | ✅ from the version after 1.0.0-preview.3, checked in Chrome against `BigInteger`; CI runs the tests in a 32-bit process without the native library, the same path. 1.0.0-preview.3 throws `DllNotFoundException` in a type initializer on most operations: set `FULLINT_CPU=baseline` in the environment before the first one |
 | `ios-arm64` | AArch64 asm, later | static library + `DllImport("__Internal")` (iOS forbids loading dynamic libraries) | managed until then |
 
 ## ARMv7 (32-bit Linux, armhf)

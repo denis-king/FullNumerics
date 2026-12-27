@@ -12,8 +12,10 @@ namespace FullNumerics.Tests
     [TestClass]
     public class FullIntX86KernelTests
     {
+        // and the native library built (not with -p:FullIntSkipNative=true)
         private static bool IsX86Windows =>
-            RuntimeInformation.IsOSPlatform(OSPlatform.Windows) && RuntimeInformation.ProcessArchitecture == Architecture.X86;
+            RuntimeInformation.IsOSPlatform(OSPlatform.Windows) && RuntimeInformation.ProcessArchitecture == Architecture.X86
+            && NativeFiles.Present(NativeFiles.Win32);
 
         private static ulong[] Next(Random rnd, int n)
         {
@@ -54,7 +56,7 @@ namespace FullNumerics.Tests
         {
             if (!IsX86Windows)
             {
-                Assert.Inconclusive("x86 kernels run only in a 32-bit Windows process");
+                Assert.Inconclusive("x86 kernels run only in a 32-bit Windows process with the native library");
                 return;
             }
 
@@ -97,7 +99,7 @@ namespace FullNumerics.Tests
         {
             if (!IsX86Windows)
             {
-                Assert.Inconclusive("x86 kernels run only in a 32-bit Windows process");
+                Assert.Inconclusive("x86 kernels run only in a 32-bit Windows process with the native library");
                 return;
             }
 
@@ -147,7 +149,7 @@ namespace FullNumerics.Tests
         {
             if (!IsX86Windows)
             {
-                Assert.Inconclusive("x86 kernels run only in a 32-bit Windows process");
+                Assert.Inconclusive("x86 kernels run only in a 32-bit Windows process with the native library");
                 return;
             }
             if ((FullIntCoreNative32.Kernels.CpuFeatures() & 3) != 3)
@@ -183,7 +185,7 @@ namespace FullNumerics.Tests
         {
             if (!IsX86Windows)
             {
-                Assert.Inconclusive("x86 kernels run only in a 32-bit Windows process");
+                Assert.Inconclusive("x86 kernels run only in a 32-bit Windows process with the native library");
                 return;
             }
 
@@ -217,7 +219,7 @@ namespace FullNumerics.Tests
         {
             if (!IsX86Windows)
             {
-                Assert.Inconclusive("x86 kernels run only in a 32-bit Windows process");
+                Assert.Inconclusive("x86 kernels run only in a 32-bit Windows process with the native library");
                 return;
             }
 
