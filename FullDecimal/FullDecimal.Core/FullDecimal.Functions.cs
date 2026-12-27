@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 
 namespace FullNumerics
 {
@@ -230,16 +231,17 @@ namespace FullNumerics
         // the bit-burst path (Series/BitBurst.cs) from this many bits; below it Taylor with halvings
         internal const long ExpBurstBits = 8000;    // about 2400 digits: measured crossover with the series (stage 11f)
 
+        private const double Ln10Double = 2.302585092994046;
+
         private static void ExpFixed(FullInt z, FullInt ez, long bz, long bits, out FullInt p, out FullInt e, out long w, out long k) =>
             ExpFixed(z, ez, bz, bits, -1, out p, out e, out w, out k);
 
         // burst: −1 by the threshold, 0 Taylor, 1 bit-burst (the tests compare both)
         private static void ExpFixed(FullInt z, FullInt ez, long bz, long bits, int burst, out FullInt p, out FullInt e, out long w, out long k)
         {
-            LogConstants(64, out _, out FullInt l64);
-            FullInt az64 = FullInt.Abs(Rescale(z, bz, 64));
-            k = (long)((az64 + (l64 >> 1)) / l64);
-            if (z.IsNegative) k = -k;
+            // k = round(z / ln 10) in double: |z| < 10^10, z·2^20 within 1 is exact in a double, and
+            // a k one off only moves r a little further (|r| < 1.2; the error terms below hold for any k)
+            k = (long)Math.Round((double)Rescale(z, bz, 20) / (Ln10Double * (1 << 20)), MidpointRounding.AwayFromZero);
             long ak = Math.Abs(k);
             int kb = BitLength(ak);
             long b1 = bits + kb + 8;
@@ -272,10 +274,11 @@ namespace FullNumerics
             int W = (int)w;
             FullInt y = Rescale(r, b1 + j, w);        // r / 2^j at scale W
             FullInt s = RectSeries.Sum(FullInt.Abs(y), W, y.IsNegative, false, default(FactorialTerms), null, out long se);
+            FullInt sq = new FullInt();
             for (int i = 0; i < j; i++)
             {
-                FullInt.Multiply(s, s, s);
-                FullInt.ShiftRight(s, s, W);
+                FullInt.Multiply(sq, s, s);
+                FullInt.ShiftRight(s, sq, W);
             }
             p = s;
             if (er.GetBitLength() > b1 - 24)
@@ -494,8 +497,7 @@ namespace FullNumerics
 
         // ln x for x > 0 with about `babs` bits of absolute precision: |ln x − A·2^(−W)| ≤ E·2^(−W).
         // x = y · 2^k · 10^K with y in [0.5, 2) (k = K = 0 for x there, so no cancellation near 1),
-        // otherwise y in [0.75, 1.5); y is taken to its 2^j-th root by square roots, then
-        // ln y = 2^(j+1) · atanh((y − 1) / (y + 1)).
+        // otherwise y in [0.75, 1.5); then LnCore (the normalization by factors 1 + 2^(−i), the atanh series).
         private static void LnFixed(in FullDecimal x, long babs, out FullInt a, out FullInt e, out long w, int newton = -1)
         {
             FullInt m = FullInt.Abs(x.MantissaRef());
@@ -514,13 +516,13 @@ namespace FullNumerics
                 long lead = d >= 2 ? (long)FullInt.DivRemByPow10(m, (int)(d - 2)).Quotient : (long)m * 10;
                 k = lead >= 60 ? 3 : lead >= 30 ? 2 : lead >= 15 ? 1 : 0;
             }
-            int jdef = LnHalvings(babs);
+            int steps = LnStepCount(babs);
             int kbits = BitLength(Math.Abs(bigK));
-            w = babs + jdef + BitLength(babs) + kbits + 12;
+            w = babs + BitLength(babs) + kbits + 14;               // the error ~ the terms and steps: below babs
             CheckBits(w + (long)x.Precision * 10 / 3);
             int W = (int)w;
             FullInt y = FullInt.DivRemByPow10(m << (W - k), (int)pow10).Quotient;   // error < 1
-            LnCore(y, W, jdef, newton, out a, out e);
+            LnCore(y, W, steps, newton, out a, out e);
             if (k != 0 || bigK != 0)
             {
                 LogConstants(w, out FullInt l2, out FullInt l10);
@@ -530,19 +532,21 @@ namespace FullNumerics
         }
 
         // the bits of v ≥ 0 (0 for 0); netstandard2.0 has no BitOperations
-        // ln y for y = Y·2^(−W) in [0.5, 2), Y within 1 unit of y (or exact): about 2^(−W)·2^(j+1)·(2n + 8)
-        // absolute. Square roots j times (not near 1), then 2^(j+1)·atanh((y − 1)/(y + 1)); the series
-        // on |z| so that no floor of a negative term sticks at −1.
-        private static void LnCore(FullInt y, int W, int jdef, out FullInt a, out FullInt e) =>
-            LnCore(y, W, jdef, -1, out a, out e);
+        // ln y for y = Y·2^(−W) in [0.5, 2), Y within 1 unit of y (or exact): about 2^(−W)·(4n + 5·steps)
+        // absolute. Unless |y − 1| < 2^(−steps): y halved when ≥ 1, then taken to 1 − 2^(−steps) < y ≤ 1 by
+        // factors 1 + 2^(−i) (a shift and an add each), the ln(1 + 2^(−i)) summed; then 2·atanh((y − 1)/(y + 1)),
+        // the series on |z| so that no floor of a negative term sticks at −1.
+        private static void LnCore(FullInt y, int W, int steps, out FullInt a, out FullInt e) =>
+            LnCore(y, W, steps, -1, out a, out e);
 
         // the Newton path on the bit-burst exp from this many bits; below it the atanh series
         // (about 6000 digits, stage 11f; 6000 bits before the faster series)
         internal static long LnNewtonBits = 20000;
 
-        // the square roots before ln's series: 0.7·w^(1/3) measured best with the series by rectangular
-        // splitting (stage 11f; 0.5·√w before)
-        private static int LnHalvings(long w) => Math.Max(0, Halvings(w, 0.7, 0.5));
+        // the steps of ln's normalization before the series: 1.5·√w up to the 30 constants (stage 11h:
+        // in place of 0.7·w^(1/3) square roots, each as dear as a few products)
+        private static int LnStepCount(long w) =>
+            (int)Math.Min(Math.Min(LnStepsMax, w / 2), (long)Math.Round(1.5 * Math.Sqrt(w), MidpointRounding.AwayFromZero));
 
         // the halvings before a series: c·bits^(1/3) with the series by rectangular splitting; below
         // SmallSeriesBits (about 120 digits) the former s·√bits (more halvings, the short series term by
@@ -552,10 +556,11 @@ namespace FullNumerics
         internal static int Halvings(long bits, double c, double s) =>
             (int)(bits < SmallSeriesBits ? Math.Sqrt(bits) * s : Math.Pow(bits, 1.0 / 3) * c);
 
-        // ln by the AGM from this many bits, about 1800 digits (measured, stage 11g: 1.4× Newton on the
-        // bit-burst exp at 10^4 digits, 2× at 3·10^5; the series below; the crossover about 1500 digits in
-        // C++, 2500 in .NET)
-        internal const long LnAgmBits = 6000;
+        // ln by the AGM from this many bits, about 6000 digits (stage 11g: 1.4× Newton on the bit-burst exp
+        // at 10^4 digits, 2× at 3·10^5). Below it the series after the normalization by 1 + 2^(−i) (stage
+        // 11h): 1.4× the AGM at 6000 digits, 3× at 1000 in C++; the crossover about 14 000 digits warm, but
+        // the first call computes the 30 constants (12 ms at 6000 digits against 3.5 for the AGM's π and ln 2)
+        internal const long LnAgmBits = 20000;
 
         // ln y for y = Y·2^(−W) in [0.5, 2), Y within 1 unit, by the arithmetic-geometric mean:
         // s = y·2^m large enough that |ln s − π / (2·AGM(1, 4/s))| ≤ 4·(8 + ln s) / s² ≤ 2^(−L−2) (Borwein and
@@ -612,7 +617,7 @@ namespace FullNumerics
         }
 
         // newton: −1 by the threshold, 0 the series, 1 Newton, 2 the AGM (the tests compare them)
-        private static void LnCore(FullInt y, int W, int jdef, int newton, out FullInt a, out FullInt e)
+        private static void LnCore(FullInt y, int W, int steps, int newton, out FullInt a, out FullInt e)
         {
             if (newton == 2 || (newton < 0 && W >= LnAgmBits))
             {
@@ -625,8 +630,38 @@ namespace FullNumerics
                 return;
             }
             FullInt one = FullInt.One << W;
-            int j = (FullInt.Abs(y - one) >> (W - 8)).IsZero ? 0 : jdef;          // near 1: no roots
-            for (int i = 0; i < j; i++) y = FullInt.IntegerSqrt(y << W);           // error stays ≤ 4
+            // each factor: y·(1 + 2^(−i)) less a floor below 1 unit, and y ≥ 1/2: ln's error below 2 units,
+            // the constant's 2 more (5 a step counted); the halving the same with ln 2's
+            LnStepsCache? lc = null;
+            FullInt acc = new FullInt();
+            long applied = 0;
+            bool halved = false;
+            FullInt d = y - one;
+            if (d.GetBitLength() > W - steps)
+            {
+                FullInt cur = new FullInt(y), next = new FullInt(), u = new FullInt();
+                if (d.Sign >= 0)
+                {
+                    FullInt.ShiftRight(next, cur, 1);
+                    (cur, next) = (next, cur);
+                    halved = true;
+                }
+                lc = LnSteps(W);
+                // 1 − y < 2^(−i0): the factors below i0 overshoot (y·2^(−i) > 1 − y for y ≥ 1/2)
+                int i0 = (int)Math.Max(1, W - (one - cur).GetBitLength());
+                for (int i = i0; i <= steps; i++)
+                {
+                    FullInt.ShiftRight(u, cur, i);
+                    FullInt.Add(next, cur, u);
+                    if (next <= one)
+                    {
+                        (cur, next) = (next, cur);
+                        FullInt.Add(acc, acc, lc.C[i]);
+                        applied++;
+                    }
+                }
+                y = cur;
+            }
             FullInt num = y - one;
             bool negative = num.IsNegative;
             FullInt z = (FullInt.Abs(num) << W) / (y + one);                       // |z| ≤ 1/3, error ≤ 5
@@ -635,8 +670,19 @@ namespace FullNumerics
             FullInt sum = RectSeries.Sum(z2, W, false, true, default(OddTerms), null, out long es, z);
             if (negative) sum = -sum;
             // atanh's error: z's 5 units · 1/(1 − z²) ≤ 5.7, the series' es + 2
-            a = sum << (j + 1);
-            e = (FullInt)(es + 10) << (j + 1);
+            a = sum << 1;
+            e = (FullInt)(2 * (es + 10));
+            if (lc is not null)
+            {
+                a = a - (acc >> (int)(lc.Bits - W));   // the floor below 1 unit, the constants' errors scaled down
+                e = e + (5 * applied + 2);
+                if (halved)
+                {
+                    LogConstants(W, out FullInt l2, out _);
+                    a = a + l2;
+                    e = e + 5;
+                }
+            }
         }
 
         // ln y for y = Y·2^(−W) in [0.5, 2), Y within 1 unit, by one Newton step on e^x = y:
@@ -648,11 +694,11 @@ namespace FullNumerics
             int W0 = W / 2 + 32;
             if (W0 >= W - 16)
             {
-                LnCore(y, W, LnHalvings(W), 0, out a, out e);
+                LnCore(y, W, LnStepCount(W), 0, out a, out e);
                 return;
             }
             int sh = W - W0;
-            LnCore(y >> sh, W0, LnHalvings(W0), newton == 1 ? 0 : -1, out FullInt a0, out FullInt e0);
+            LnCore(y >> sh, W0, LnStepCount(W0), newton == 1 ? 0 : -1, out FullInt a0, out FullInt e0);
             // y >> sh is within 2 units of y at W0: e0 + 2·2 (1/y ≤ 2) covers it
             FullInt e0w = (e0 + 4) << sh;                          // a₀'s error at W
             FullInt a0w = a0 << sh;
@@ -675,7 +721,7 @@ namespace FullNumerics
                 k = y.GetBitLength() - 1 - w;                                         // y / 2^k in [1, 2)
                 yp = k > 0 ? y >> (int)k : y << (int)-k;
             }
-            LnCore(yp, W, LnHalvings(w), out a, out e);
+            LnCore(yp, W, LnStepCount(w), out a, out e);
             e = e + ((ey << W) / (y - ey)) + 1;
             if (k != 0)
             {
@@ -967,10 +1013,20 @@ namespace FullNumerics
                 hi = -lo;
                 lo = t;
             }
-            long t10 = digits - 1 - AdjustedExponent(lo, b);
-            FullInt hl = FloorScaled(lo << 1, b, t10), hh = FloorScaled(hi << 1, b, t10);
-            if (hl != hh) return false;
-            FullInt q = hl >> 1;
+            // t10 from the bit length, corrected by the digits of floor(lo·10^t10·2^(−b)) itself, which
+            // must have exactly `digits`: one FloorScaled in the common case
+            long t10 = digits - 1 - FloorDiv((lo.GetBitLength() - 1 - b) * 30103, 100000);
+            FullInt lo2 = lo << 1, hl, q;
+            while (true)
+            {
+                hl = FloorScaled(lo2, b, t10);
+                q = hl >> 1;
+                if (q.IsZero) { t10++; continue; }
+                long d = q.GetDecimalDigitCount();
+                if (d == digits) break;
+                t10 += digits - d;
+            }
+            if (hl != FloorScaled(hi << 1, b, t10)) return false;
             int half = hl.IsEven ? -1 : 1;
             if (RoundAway(mode, negative, half, !q.IsEven))
             {
@@ -1004,20 +1060,6 @@ namespace FullNumerics
             else if (b < 0) n <<= (int)-b;
             if (t < 0) n = FullInt.DivRemByPow10(n, (int)-t).Quotient;
             return n;
-        }
-
-        // floor(log10(a · 2^(−b))) for a > 0
-        private static long AdjustedExponent(FullInt a, long b)
-        {
-            long bitsAbove = a.GetBitLength() - 1 - b;              // 2^bitsAbove ≤ value < 2^(bitsAbove+1)
-            long est = FloorDiv(bitsAbove * 30103, 100000);
-            while (true)
-            {
-                FullInt v = FloorScaled(a, b, -est);                // floor(value / 10^est)
-                if (v.IsZero) { est--; continue; }
-                if (v.GetDecimalDigitCount() > 1) { est++; continue; }
-                return est;
-            }
         }
 
         // ================================================================ ln 2 and ln 10
@@ -1064,9 +1106,41 @@ namespace FullNumerics
             return new LogConstantsCache(bits, ln2, ln10);
         }
 
-        // atanh(1/q)·2^w = Σ 2^w / ((2k+1)·q^(2k+1)), within 2.1 units per term
+        // binary splitting of atanh(1/q)'s series over k in [a, b): B = Π (2k + 1), Q = q2^(b − a),
+        // Σ_{k=a}^{b−1} 1/((2k + 1)·q2^(k − a)) = T / (B·q2^(b − a − 1)); leaf B = 2k + 1, Q = q2, T = 1;
+        // merged T = T1·B2·Q2 + T2·B1, B = B1·B2, Q = Q1·Q2
+        private static void AtanhSplit(long a, long b, ulong q2, bool needQ, out FullInt B, out FullInt Q, out FullInt T)
+        {
+            if (b - a == 1)
+            {
+                B = new FullInt(2 * a + 1);
+                Q = needQ ? new FullInt(q2) : null!;
+                T = new FullInt(1L);
+                return;
+            }
+            long m = (a + b) / 2;
+            AtanhSplit(a, m, q2, needQ, out FullInt b1, out FullInt q1, out FullInt t1);
+            AtanhSplit(m, b, q2, true, out FullInt b2, out FullInt qb, out FullInt t2);
+            T = t1 * b2 * qb + t2 * b1;
+            B = b1 * b2;
+            Q = needQ ? q1 * qb : null!;
+        }
+
+        // binary splitting from this precision: the series' passes over the words cost ~w² (measured in
+        // C++: equal at 1000 bits, 4× at 4000 for q = 5 and 31, 12× at 33 000; stage 11h)
+        private const long AtanhSplitBits = 1000;
+
+        // atanh(1/q)·2^w = Σ 2^w / ((2k+1)·q^(2k+1)), within 2.1 units per term (by binary splitting:
+        // within 2)
         private static FullInt AtanhInverse(ulong q, long w)
         {
+            if (w >= AtanhSplitBits)
+            {
+                // n terms: the tail below 1/(q^(2n+1)·(1 − q^−2)) ≤ 2^(−w−2)·4/3, the one floor below 1
+                long n = (long)(((double)(w + 2) / Math.Log(q, 2) - 1) / 2) + 2;
+                AtanhSplit(0, n, q * q, true, out FullInt B, out FullInt Q, out FullInt T);
+                return ((T * q) << (int)w) / (B * Q);    // Σ = T / (B·q2^(n−1)·q) = T·q / (B·Q)
+            }
             FullInt t = new FullInt();
             FullInt.DivRem(t, FullInt.One << (int)w, q);
             FullInt sum = new FullInt(t), part = new FullInt();
@@ -1079,6 +1153,60 @@ namespace FullNumerics
                 FullInt.Add(sum, sum, part);
             }
             return sum;
+        }
+
+        // ================================================================ ln(1 + 2^(−i)), the steps of ln's normalization
+
+        // C[i] = ln(1 + 2^(−i))·2^Bits within 2 units, i = 1..LnStepsMax
+        private sealed class LnStepsCache
+        {
+            public readonly long Bits;
+            public readonly FullInt[] C;
+
+            public LnStepsCache(long bits, FullInt[] c)
+            {
+                Bits = bits;
+                C = c;
+            }
+        }
+
+        private const int LnStepsMax = 30;     // q = 2^(i+1) + 1 with q² in a word
+
+        // a level per half power of two of the precision (the constants at most 1.42 times W's length); a
+        // level missing is shifted down from a more precise one when there is one (within 2 units still: 1
+        // for the floor, 2 / 2^shift for the error above), else computed; never changed in place
+        private static readonly LnStepsCache?[] s_lnSteps = new LnStepsCache?[80];
+
+        private static long LnStepsLevelBits(int lv) =>
+            ((long)(Math.Pow(2, lv / 2) * ((lv & 1) != 0 ? 1.41421356 : 1.0)) + 63) / 64 * 64;
+
+        private static LnStepsCache LnSteps(long W)
+        {
+            int lv = 18;                                           // 512 bits at least
+            while (LnStepsLevelBits(lv) < W) lv++;
+            LnStepsCache? c = Volatile.Read(ref s_lnSteps[lv]);
+            if (c is null)
+            {
+                long bits = LnStepsLevelBits(lv);
+                LnStepsCache? above = null;
+                for (int u = lv + 1; above is null && u < s_lnSteps.Length; u++) above = Volatile.Read(ref s_lnSteps[u]);
+                if (above is not null)
+                {
+                    var cs = new FullInt[above.C.Length];
+                    for (int i = 1; i < cs.Length; i++) cs[i] = above.C[i] >> (int)(above.Bits - bits);
+                    c = new LnStepsCache(bits, cs);
+                }
+                else
+                {
+                    long w = bits + 2L * BitLength(bits) + 16;
+                    var cs = new FullInt[LnStepsMax + 1];
+                    for (int i = 1; i <= LnStepsMax; i++)       // 2·atanh(1/(2^(i+1) + 1))
+                        cs[i] = (AtanhInverse((1UL << (i + 1)) + 1, w) << 1) >> (int)(w - bits);
+                    c = new LnStepsCache(bits, cs);
+                }
+                c = Interlocked.CompareExchange(ref s_lnSteps[lv], c, null) ?? c;
+            }
+            return c;
         }
     }
 }

@@ -1929,10 +1929,66 @@ Measured (C++): 10⁴ digits 3.83 → 2.73 ms, 3·10⁴ 1.57×, 10⁵ 1.69×, 3�
 65 % of the time at 10⁴ digits (`IntegerSqrt` of 66 700 bits 68 µs against 38 µs for the product of the
 halves; for the FullInt session, preview.4's `IntegerSqrt` item).
 
+**11h, the fixed costs at 19 to 100 digits, and `ln` without square roots (2026-12-27):** profiled in
+C++ (`exp` at 19 digits: the series 42 %, the j squarings 22 %, the rounding 15 %). A FullInt operation on
+2 to 7 words costs 15 to 40 cycles, and its in-place form (`Multiply(s, s, s)`, `ShiftRight(p, p, W)`,
+`Add(s, s, t)`) 13 to 50 more than the same into another object (`Subtract` 3×, `Add` up to 6×; for the
+FullInt session). So:
+
+- the short series and `exp`'s squarings write into the other object of a pair (C++); in C# only the
+  product and the shift do (there FullInt's in-place division and sum cost the same or less: measured);
+- `TryRoundInterval` takes the exponent from the bit length and corrects it by the digits of the one
+  `FloorScaled` it needs anyway (`AdjustedExponent`'s one or two more are gone);
+- `exp`'s k = round(z / ln 10) in double (|z| < 10^10; a k one off only moves r a little further);
+- C++ reads the ln 2 / ln 10 and π caches through a `thread_local` reference (no lock, no shared count
+  on the way; C# already read a volatile field);
+- `ln`: the square roots before the series (0.5·√w below 400 bits, 0.7·w^(1/3) above, each as dear as a
+  few products) gave way to a normalization: y halved when ≥ 1, then the factors 1 + 2^(−i) for
+  i = i0..K (K = min(30, 1.5·√w); a shift and an add each) while y stays ≤ 1, their ln(1 + 2^(−i))
+  summed; then the atanh series on |y − 1| < 2^(−K). Each factor's floor (below 1 unit, y ≥ 1/2) is
+  below 2 units of ln and the constant's error 2 more: 5 counted a step, and no 2^(j+1) factor any more.
+  Checked on 15 120 random arguments (around 0.5, 1 and 2, inside and just outside 2^(−K)) against the
+  AGM at W + 64 bits: the worst below 1/4 of the bound. The constants 2·atanh(1/(2^(i+1) + 1)) are cached
+  per half power of two of the precision (a missing level shifted down from a more precise one);
+- atanh(1/q) by binary splitting from 1000 bits (equal there, 4× at 4000 bits, 12× at 33 000): those
+  constants and ln 2 / ln 10; the first call of the AGM path at 10⁴ digits 25 → 7.8 ms, at 4·10⁴
+  372 → 71 ms;
+- the series now beats the AGM to about 14 000 digits on a warm cache, but its first call computes the
+  30 constants (12 ms at 6000 digits against 3.5 for the AGM's π and ln 2): `LnAgmBits` 6000 → 20 000
+  (about 6000 digits).
+
+C++, the same build of the old and the new code alternated, the best of the rounds, µs (the laptop at
+its usual load from other sessions; ±10 % noise):
+
+| op | 19 digits | 50 | 100 | 300 | 1000 |
+|---|---|---|---|---|---|
+| exp | 2.38 → 1.59 | 3.26 → 2.07 | 4.50 → 2.78 | 15.1 → 14.2 | 71.8 → 69.3 |
+| ln | 2.05 → 1.56 | 3.62 → 1.89 | 6.59 → 2.57 | 15.8 → 7.35 | 83.0 → 33.2 |
+| pow | 6.52 → 4.62 | 8.76 → 5.65 | 12.7 → 6.90 | 32.0 → 21.4 | 150 → 101 |
+| sin | 2.73 → 2.19 | 3.91 → 3.13 | 6.19 → 5.44 | 14.4 → 14.3 | 65.3 → 64.0 |
+| sinh | 2.76 → 1.95 | 3.73 → 2.62 | 5.73 → 3.62 | 16.3 → 13.1 | 80.5 → 69.6 |
+| tanh | 3.07 → 1.85 | 4.31 → 2.43 | 5.97 → 3.35 | 15.5 → 13.4 | 78.3 → 68.6 |
+
+`atan` and `asin` 1.05 to 1.3× below 300 digits. .NET: `ln` 1.2× at 19 digits, 1.7 to 2.5× from 50
+to 1000; `pow` 1.15 to 1.7×; `exp`, `sin`, `sinh`, `tanh`, `atan`, `asin` 1.07 to 1.26× at 19 to 300.
+Against MPFR (C++, MPFR / FullDecimal: above 1 we are faster):
+
+| op | 19 digits | 50 | 100 | 300 | 1000 |
+|---|---|---|---|---|---|
+| exp | 0.75 | 0.89 | 1.00 | 0.69 | 1.02 |
+| ln | 0.85 | 1.64 | 1.92 | 1.80 | 1.70 |
+| log10 | 1.85 | 3.12 | 3.88 | 3.46 | 3.20 |
+| pow | 0.65 | 1.00 | 1.26 | 1.10 | 1.27 |
+| sin | 0.58 | 0.62 | 0.57 | 0.66 | 1.00 |
+| atan | 1.42 | 2.40 | 2.45 | 1.49 | 1.29 |
+
+What is left below MPFR: `sin` / `cos` at 19 to 300 digits, `exp` at 19 and 300, `pow` at 19 (`ln` and
+`exp` both at their shortest).
+
 **Next in stage 11** (added to the plan, §11): ~~**11b** the functions at thousands of digits by
 binary splitting~~ (done, above); **11c** `sqrt` and the division against MPFR; **11d** the small `decimal` gaps in
 .NET; **11e** `mul` of short values in C++ (done, above); ~~**11f** the functions at 100 to 10⁴ digits by
 rectangular splitting~~ (done, above); ~~**11g** `ln` by the AGM~~ (done, above); the published tables (the
-laptop's usual load from other sessions is fine for them, the user's call 2026-12-26). Optional after 11g: the
-fixed costs of the functions at 19 to 100 digits; `Round` of a long value against libmpdec. For the FullInt session: long
+laptop's usual load from other sessions is fine for them, the user's call 2026-12-26). Optional after 11h:
+`sin` / `cos` and `exp` at 19 to 300 digits (above); `Round` of a long value against libmpdec. For the FullInt session: long
 `ToString` / `Parse`.

@@ -156,14 +156,16 @@ namespace FullNumerics
         // the same errors)
         private static FullInt TermByTerm<TA>(FullInt Y, int W, bool alternate, bool plain, TA a, FullInt? first, out long err) where TA : struct, ICoefficients
         {
+            // the product and the shift into the other object of a pair: FullInt's in-place forms of those cost
+            // more at a few words (the division and the sum in place cost the same or less: measured, stage 11h)
             FullInt sum = first is not null ? new FullInt(first) : FullInt.One << W;
-            FullInt p = new FullInt(sum), t = plain ? new FullInt() : p;
+            FullInt p = new FullInt(sum), pNext = new FullInt(), t = plain ? new FullInt() : p;
             if (plain && a.A(0) != 1) FullInt.DivRem(sum, sum, a.A(0));
             long k = 1;
             for (; ; k++)
             {
-                FullInt.Multiply(p, p, Y);
-                FullInt.ShiftRight(p, p, W);
+                FullInt.Multiply(pNext, p, Y);
+                FullInt.ShiftRight(p, pNext, W);
                 FullInt term;
                 if (!plain) { FullInt.DivRem(p, p, a.A(k)); term = p; }
                 else { FullInt.DivRem(t, p, a.A(k)); term = t; }

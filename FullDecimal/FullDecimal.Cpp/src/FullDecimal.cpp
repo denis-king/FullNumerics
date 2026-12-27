@@ -12,6 +12,7 @@
 #include <ostream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace fullnumerics {
@@ -1219,9 +1220,43 @@ struct LogConstantsCache
 std::mutex g_logMutex;
 std::shared_ptr<const LogConstantsCache> g_logConstants;
 
-// atanh(1/q) * 2^w, within 2.1 units per term
+// binary splitting of atanh(1/q)'s series (C# AtanhSplit) over k in [a, b): B = prod (2k + 1),
+// Q = q2^(b - a), sum_{k=a}^{b-1} 1/((2k + 1) q2^(k - a)) = T / (B q2^(b - a - 1));
+// leaf B = 2k + 1, Q = q2, T = 1; merged T = T1 B2 Q2 + T2 B1, B = B1 B2, Q = Q1 Q2
+void AtanhSplit(int64_t a, int64_t b, uint64_t q2, bool needQ, FullInt& B, FullInt& Q, FullInt& T)
+{
+    if (b - a == 1)
+    {
+        B = FullInt(2 * a + 1);
+        if (needQ) Q = FullInt(q2);
+        T = One();
+        return;
+    }
+    int64_t m = (a + b) / 2;
+    FullInt b1, q1, t1, b2, q2v, t2;
+    AtanhSplit(a, m, q2, needQ, b1, q1, t1);
+    AtanhSplit(m, b, q2, true, b2, q2v, t2);
+    T = t1 * b2 * q2v + t2 * b1;
+    B = b1 * b2;
+    if (needQ) Q = q1 * q2v;
+}
+
+// binary splitting from this precision: the series' passes over the words cost ~w^2 (measured: equal at
+// 1000 bits, 4x at 4000 for q = 5 and 31, 12x at 33 000; stage 11h)
+constexpr int64_t AtanhSplitBits = 1000;
+
+// atanh(1/q) * 2^w, within 2.1 units per term (by binary splitting: within 2)
 FullInt AtanhInverse(uint64_t q, int64_t w)
 {
+    if (w >= AtanhSplitBits)
+    {
+        // n terms: the tail below 1/(q^(2n+1) (1 - q^-2)) <= 2^(-w-2) 4/3, the one floor below 1
+        int64_t n = (int64_t)(((double)(w + 2) / std::log2((double)q) - 1) / 2) + 2;
+        FullInt B, Q, T;
+        AtanhSplit(0, n, q * q, true, B, Q, T);
+        Multiply(T, T, q);   // sum = T / (B q2^(n-1) q) = T q / (B Q)
+        return (T << (int)w) / (B * Q);
+    }
     FullInt t;
     DivRem(&t, One() << (int)w, q);
     FullInt sum = t, part;
@@ -1250,19 +1285,27 @@ std::shared_ptr<const LogConstantsCache> ComputeLogConstants(int64_t bits)
 }
 
 // ln2 * 2^bits and ln10 * 2^bits, each within 2 units
+// the thread's own reference to the cache: no lock and no shared count on the way when it suffices
+thread_local std::shared_ptr<const LogConstantsCache> t_logConstants;
+
 void LogConstants(int64_t bits, FullInt* ln2, FullInt* ln10)
 {
-    std::shared_ptr<const LogConstantsCache> c;
+    if (!t_logConstants || t_logConstants->bits < bits)
     {
-        std::lock_guard<std::mutex> lock(g_logMutex);
-        c = g_logConstants;
+        std::shared_ptr<const LogConstantsCache> c;
+        {
+            std::lock_guard<std::mutex> lock(g_logMutex);
+            c = g_logConstants;
+        }
+        if (!c || c->bits < bits)
+        {
+            c = ComputeLogConstants(std::max<int64_t>(bits, c ? c->bits * 2 : 512));
+            std::lock_guard<std::mutex> lock(g_logMutex);
+            if (!g_logConstants || g_logConstants->bits < c->bits) g_logConstants = c;
+        }
+        t_logConstants = std::move(c);
     }
-    if (!c || c->bits < bits)
-    {
-        c = ComputeLogConstants(std::max<int64_t>(bits, c ? c->bits * 2 : 512));
-        std::lock_guard<std::mutex> lock(g_logMutex);
-        if (!g_logConstants || g_logConstants->bits < c->bits) g_logConstants = c;
-    }
+    const LogConstantsCache* c = t_logConstants.get();
     int shift = (int)(c->bits - bits);
     if (ln2) *ln2 = c->ln2 >> shift;
     if (ln10) *ln10 = c->ln10 >> shift;
@@ -1287,19 +1330,6 @@ FullInt FloorScaled(const FullInt& a, int64_t b, int64_t t)
 
 int64_t FloorDiv64(int64_t a, int64_t b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
 
-// floor(log10(a * 2^-b)) for a > 0
-int64_t AdjustedExponent(const FullInt& a, int64_t b)
-{
-    int64_t est = FloorDiv64((a.GetBitLength() - 1 - b) * 30103, 100000);
-    while (true)
-    {
-        FullInt v = FloorScaled(a, b, -est);
-        if (v.IsZero()) { est--; continue; }
-        if (v.GetDecimalDigitCount() > 1) { est++; continue; }
-        return est;
-    }
-}
-
 // the true value in [(a - e) * 2^-b, (a + e) * 2^-b] * 10^tenPower is neither a decimal nor a
 // midpoint: rounded to exactly `digits` digits when the interval lies in one half unit
 bool TryRoundInterval(const FullInt& a, const FullInt& e, int64_t b, int32_t digits, RoundingMode mode, int64_t tenPower, FullDecimal& result)
@@ -1313,10 +1343,20 @@ bool TryRoundInterval(const FullInt& a, const FullInt& e, int64_t b, int32_t dig
         hi = -lo;
         lo = t;
     }
-    int64_t t10 = digits - 1 - AdjustedExponent(lo, b);
-    FullInt hl = FloorScaled(lo << 1, b, t10), hh = FloorScaled(hi << 1, b, t10);
-    if (hl != hh) return false;
-    FullInt q = hl >> 1;
+    // t10 from the bit length, corrected by the digits of floor(lo 10^t10 2^-b) itself, which must have
+    // exactly `digits`: one FloorScaled in the common case (C# TryRoundInterval)
+    int64_t t10 = digits - 1 - FloorDiv64((lo.GetBitLength() - 1 - b) * 30103, 100000);
+    FullInt lo2 = lo << 1, hl, q;
+    while (true)
+    {
+        hl = FloorScaled(lo2, b, t10);
+        q = hl >> 1;
+        if (q.IsZero()) { t10++; continue; }
+        int64_t d = q.GetDecimalDigitCount();
+        if (d == digits) break;
+        t10 += digits - d;
+    }
+    if (hl != FloorScaled(hi << 1, b, t10)) return false;
     int half = hl.IsEven() ? -1 : 1;
     if (RoundAway(mode, negative, half, !q.IsEven()))
     {
@@ -1603,21 +1643,33 @@ FullInt RectSeries(const FullInt& Y, int W, bool alternate, bool plain, Fa a, st
         // y / a(k) <= 1/2), a plain term floor(P_k / a(k)) within 3 (P_k within 2: its floor and the previous
         // error times y); the first zero term is then below 5 units and the rest below 5 more (y < 1/2)
         // with first: t_0 = X, the terms x y^k / ... directly (x <= 1: the same errors)
-        FullInt sum = first ? *first : One() << W, p = sum, t;
-        if (plain && a(0) != 1) DivRem(&sum, sum, a(0));
+        // each step into the other buffer of a pair (FullInt's in-place forms cost more at a few words)
+        FullInt s0 = first ? *first : One() << W, s1, p0 = s0, p1, t;
+        FullInt *sum = &s0, *sumNext = &s1, *p = &p0, *pNext = &p1;
+        if (plain && a(0) != 1)
+        {
+            DivRem(sumNext, *sum, a(0));
+            std::swap(sum, sumNext);
+        }
         int64_t k = 1;
         for (;; k++)
         {
-            Multiply(p, p, Y);
-            ShiftRight(p, p, W);
-            if (!plain) DivRem(&p, p, a(k));
-            else DivRem(&t, p, a(k));
-            const FullInt& term = plain ? t : p;
-            if (term.IsZero()) break;
-            if (alternate && (k & 1)) Subtract(sum, sum, term); else Add(sum, sum, term);
+            Multiply(*pNext, *p, Y);
+            ShiftRight(*p, *pNext, W);
+            const FullInt* term = &t;
+            if (!plain)
+            {
+                DivRem(pNext, *p, a(k));
+                std::swap(p, pNext);
+                term = p;
+            }
+            else DivRem(&t, *p, a(k));
+            if (term->IsZero()) break;
+            if (alternate && (k & 1)) Subtract(*sumNext, *sum, *term); else Add(*sumNext, *sum, *term);
+            std::swap(sum, sumNext);
         }
         err = 4 * k + 12;
-        return sum;
+        return std::move(*sum);
     }
     int m = std::max(2, (int)std::lround(std::sqrt((double)n)));
     if (m > n) m = (int)n;
@@ -1713,11 +1765,8 @@ FullInt RectSeries(const FullInt& Y, int W, bool alternate, bool plain, Fa a, st
 // e^z in [(P - E) * 2^-W, (P + E) * 2^-W] * 10^K (reduced by K ln10, halved j times, Taylor, squared)
 void ExpFixed(const FullInt& z, const FullInt& ez, int64_t bz, int64_t bits, FullInt& p, FullInt& e, int64_t& w, int64_t& k, int burst = -1)
 {
-    FullInt l64;
-    LogConstants(64, nullptr, &l64);
-    FullInt az64 = Abs(Rescale(z, bz, 64));
-    k = static_cast<int64_t>((az64 + (l64 >> 1)) / l64);
-    if (z.IsNegative()) k = -k;
+    // k = round(z / ln 10) in double (C# ExpFixed): |z| < 10^10, z 2^20 within 1 is exact in a double
+    k = std::llround(static_cast<double>(Rescale(z, bz, 20)) / (2.302585092994046 * (1 << 20)));
     int64_t ak = k < 0 ? -k : k;
     int64_t b1 = bits + BitLength64(ak) + 8;
     FullInt l10;
@@ -1749,11 +1798,11 @@ void ExpFixed(const FullInt& z, const FullInt& ez, int64_t bz, int64_t bits, Ful
     FullInt y = Rescale(r, b1 + j, w);
     int64_t se;
     std::vector<FullInt> pw;
-    FullInt s = RectSeries(Abs(y), W, y.IsNegative(), false, [](int64_t k) { return (uint64_t)k; }, pw, se);
+    FullInt s = RectSeries(Abs(y), W, y.IsNegative(), false, [](int64_t k) { return (uint64_t)k; }, pw, se), sq;
     for (int i = 0; i < j; i++)
     {
-        Multiply(s, s, s);
-        ShiftRight(s, s, W);
+        Multiply(sq, s, s);
+        ShiftRight(s, sq, W);
     }
     p = s;
     if (er.GetBitLength() > b1 - 24)
@@ -1789,12 +1838,77 @@ int64_t LnExtraBits(const FullDecimal& x)
     return e1 < 0 ? -e1 * 10 / 3 + 4 : 2;
 }
 
-// the square roots before ln's series: 0.7 w^(1/3) measured best with the series by rectangular splitting
-// (stage 11f; 0.5 sqrt(w) before)
-int LnHalvings(int64_t w) { return std::max(0, Halvings(w, 0.7, 0.5)); }
+// ---- ln(1 + 2^-i), the steps of ln's normalization (C# LnSteps)
 
-// ln y for y = Y * 2^-W in [0.5, 2), Y within 1 unit (C# LnCore): j square roots (not near 1), then
-// 2^(j+1) atanh((y - 1)/(y + 1)), the series on |z|
+// c[i] = ln(1 + 2^-i) * 2^bits within 2 units, i = 1..LnStepsMax
+struct LnStepsCache
+{
+    int64_t bits;
+    std::vector<FullInt> c;
+};
+
+// a level per half power of two of the precision (the constants at most 1.42 times W's length); a level
+// missing is shifted down from a more precise one when there is one (within 2 units still: 1 for the
+// floor, 2 / 2^shift for the error above), else computed
+constexpr int LnStepsLevels = 80;
+constexpr int LnStepsMax = 30;   // q = 2^(i+1) + 1 with q^2 in a word
+std::mutex g_lnStepsMutex;
+std::shared_ptr<const LnStepsCache> g_lnSteps[LnStepsLevels];
+thread_local std::shared_ptr<const LnStepsCache> t_lnSteps[LnStepsLevels];   // as t_logConstants
+
+int64_t LnStepsLevelBits(int lv) { return ((int64_t)(std::ldexp(1.0, lv / 2) * (lv & 1 ? 1.41421356 : 1.0)) + 63) / 64 * 64; }
+
+std::shared_ptr<const LnStepsCache> ComputeLnSteps(int64_t bits)
+{
+    int64_t w = bits + 2LL * BitLength64(bits) + 16;
+    auto r = std::make_shared<LnStepsCache>();
+    r->bits = bits;
+    r->c.resize(LnStepsMax + 1);
+    for (int i = 1; i <= LnStepsMax; i++)   // 2 atanh(1/(2^(i+1) + 1))
+        r->c[i] = (AtanhInverse((1ull << (i + 1)) + 1, w) << 1) >> (int)(w - bits);
+    return r;
+}
+
+const LnStepsCache& LnSteps(int64_t W)
+{
+    int lv = 18;   // 512 bits at least
+    while (LnStepsLevelBits(lv) < W) lv++;
+    std::shared_ptr<const LnStepsCache>& t = t_lnSteps[lv];
+    if (!t)
+    {
+        std::shared_ptr<const LnStepsCache> c, above;
+        {
+            std::lock_guard<std::mutex> lock(g_lnStepsMutex);
+            c = g_lnSteps[lv];
+            for (int u = lv + 1; !c && !above && u < LnStepsLevels; u++) above = g_lnSteps[u];
+        }
+        if (!c)
+        {
+            int64_t bits = LnStepsLevelBits(lv);
+            if (above)
+            {
+                auto r = std::make_shared<LnStepsCache>();
+                r->bits = bits;
+                r->c.resize(above->c.size());
+                for (size_t i = 1; i < r->c.size(); i++) r->c[i] = above->c[i] >> (int)(above->bits - bits);
+                c = std::move(r);
+            }
+            else c = ComputeLnSteps(bits);
+            std::lock_guard<std::mutex> lock(g_lnStepsMutex);
+            if (g_lnSteps[lv]) c = g_lnSteps[lv];
+            else g_lnSteps[lv] = c;
+        }
+        t = std::move(c);
+    }
+    return *t;
+}
+
+// the steps of ln's normalization before the series (C# LnStepCount)
+int LnStepCount(int64_t w) { return (int)std::min<int64_t>({LnStepsMax, w / 2, std::lround(1.5 * std::sqrt((double)w))}); }
+
+// ln y for y = Y * 2^-W in [0.5, 2), Y within 1 unit (C# LnCore): unless |y - 1| < 2^-K, y halved when
+// >= 1 and then taken to 1 - 2^-K < y <= 1 by factors 1 + 2^-i (a shift and an add each), the
+// ln(1 + 2^-i) summed; then 2 atanh((y - 1)/(y + 1)), the series on |z|
 void LnNewton(const FullInt& y, int W, int newton, FullInt& a, FullInt& e);
 
 // the Newton path on the bit-burst exp from this many bits (C# LnNewtonBits); below it the series
@@ -1802,10 +1916,11 @@ constexpr int64_t LnNewtonBits = 20000;   // about 6000 digits (stage 11f; 6000 
 
 FullInt PiFixed(int64_t bits);
 
-// ln by the AGM from this many bits, about 1800 digits (C# LnAgmBits; measured, stage 11g: 1.4x Newton on
-// the bit-burst exp at 10^4 digits, 2x at 3 10^5; the series below; the crossover about 1500 digits in C++,
-// 2500 in .NET)
-constexpr int64_t LnAgmBits = 6000;
+// ln by the AGM from this many bits, about 6000 digits (C# LnAgmBits; stage 11g: 1.4x Newton on the bit-burst
+// exp at 10^4 digits, 2x at 3 10^5). Below it the series after the normalization by 1 + 2^-i (stage 11h):
+// 1.4x the AGM at 6000 digits, 3x at 1000; the crossover about 14 000 digits warm, but the first call
+// computes the 30 constants (12 ms at 6000 digits against 3.5 for the AGM's pi and ln 2)
+constexpr int64_t LnAgmBits = 20000;
 
 // ln y for y = Y * 2^-W in [0.5, 2), Y within 1 unit, by the arithmetic-geometric mean (C# LnAgm):
 // s = y 2^m large enough that |ln s - pi / (2 AGM(1, 4/s))| <= 4 (8 + ln s) / s^2 <= 2^(-L-2) (Borwein and
@@ -1863,7 +1978,7 @@ bool LnAgm(const FullInt& y, int W, FullInt& a, FullInt& e)
 }
 
 // newton: -1 by the threshold, 0 the series, 1 Newton, 2 the AGM (the tests compare them)
-void LnCore(FullInt y, int W, int jdef, FullInt& a, FullInt& e, int newton = -1)
+void LnCore(FullInt y, int W, int steps, FullInt& a, FullInt& e, int newton = -1)
 {
     if (newton == 2 || (newton < 0 && W >= LnAgmBits))
     {
@@ -1876,8 +1991,41 @@ void LnCore(FullInt y, int W, int jdef, FullInt& a, FullInt& e, int newton = -1)
         return;
     }
     FullInt one = One() << W;
-    int j = (Abs(y - one) >> (W - 8)).IsZero() ? 0 : jdef;
-    for (int i = 0; i < j; i++) y = IntegerSqrt(y << W);
+    // each factor: y (1 + 2^-i) less a floor below 1 unit, and y >= 1/2: ln's error below 2 units, the
+    // constant's 2 more (5 a step counted); the halving the same with ln 2's
+    const LnStepsCache* lc = nullptr;
+    FullInt acc;
+    int64_t applied = 0;
+    bool halved = false;
+    FullInt d = y - one;
+    if (d.GetBitLength() > W - steps)
+    {
+        FullInt y1, u, acc1;
+        FullInt *cur = &y, *next = &y1, *sum = &acc, *sumNext = &acc1;
+        if (d.Sign() >= 0)
+        {
+            ShiftRight(*next, *cur, 1);
+            std::swap(cur, next);
+            halved = true;
+        }
+        lc = &LnSteps(W);
+        // 1 - y < 2^-i0: the factors below i0 overshoot (y 2^-i > 1 - y for y >= 1/2)
+        int i0 = (int)std::max<int64_t>(1, W - (one - *cur).GetBitLength());
+        for (int i = i0; i <= steps; i++)
+        {
+            ShiftRight(u, *cur, i);
+            Add(*next, *cur, u);
+            if (*next <= one)
+            {
+                std::swap(cur, next);
+                Add(*sumNext, *sum, lc->c[i]);
+                std::swap(sum, sumNext);
+                applied++;
+            }
+        }
+        if (cur != &y) y = std::move(*cur);
+        if (sum != &acc) acc = std::move(*sum);
+    }
     FullInt num = y - one;
     bool negative = num.IsNegative();
     FullInt z = (Abs(num) << W) / (y + one);
@@ -1887,8 +2035,20 @@ void LnCore(FullInt y, int W, int jdef, FullInt& a, FullInt& e, int newton = -1)
     int64_t es;
     FullInt sum = RectSeries(z2, W, false, true, [](int64_t k) { return (uint64_t)(2 * k + 1); }, pw, es, &z);
     if (negative) sum = -sum;
-    a = sum << (j + 1);
-    e = FullInt(es + 10) << (j + 1);
+    a = sum << 1;
+    e = FullInt(2 * (es + 10));
+    if (lc)
+    {
+        a = a - (acc >> (int)(lc->bits - W));   // the floor below 1 unit, the constants' errors scaled down
+        e = e + FullInt(5 * applied + 2);
+        if (halved)
+        {
+            FullInt l2;
+            LogConstants(W, &l2, nullptr);
+            a = a + l2;
+            e = e + FullInt(5);
+        }
+    }
 }
 
 // ln y for y = Y * 2^-W in [0.5, 2), Y within 1 unit, by one Newton step on e^x = y (C# LnNewton):
@@ -1898,12 +2058,12 @@ void LnNewton(const FullInt& y, int W, int newton, FullInt& a, FullInt& e)
     int W0 = W / 2 + 32;
     if (W0 >= W - 16)
     {
-        LnCore(y, W, LnHalvings(W), a, e, 0);
+        LnCore(y, W, LnStepCount(W), a, e, 0);
         return;
     }
     int sh = W - W0;
     FullInt a0, e0;
-    LnCore(y >> sh, W0, LnHalvings(W0), a0, e0, newton == 1 ? 0 : -1);
+    LnCore(y >> sh, W0, LnStepCount(W0), a0, e0, newton == 1 ? 0 : -1);
     FullInt e0w = (e0 + FullInt(4)) << sh;
     FullInt a0w = a0 << sh;
     int64_t cerr;
@@ -1925,7 +2085,7 @@ void LnOfFixed(const FullInt& y, const FullInt& ey, int64_t w, FullInt& a, FullI
         k = y.GetBitLength() - 1 - w;
         yp = k > 0 ? y >> (int)k : y << (int)-k;
     }
-    LnCore(yp, W, LnHalvings(w), a, e);
+    LnCore(yp, W, LnStepCount(w), a, e);
     e = e + ((ey << W) / (y - ey)) + One();
     if (k != 0)
     {
@@ -1953,14 +2113,14 @@ void LnFixed(const FullDecimal& x, int64_t babs, FullInt& a, FullInt& e, int64_t
         int64_t lead = d >= 2 ? static_cast<int64_t>(DivRemByPow10(m, (int)(d - 2), rem)) : static_cast<int64_t>(m) * 10;
         k = lead >= 60 ? 3 : lead >= 30 ? 2 : lead >= 15 ? 1 : 0;
     }
-    int jdef = LnHalvings(babs);
+    int steps = LnStepCount(babs);
     int kbits = BitLength64(bigK < 0 ? -bigK : bigK);
-    w = babs + jdef + BitLength64(babs) + kbits + 12;
+    w = babs + BitLength64(babs) + kbits + 14;   // the error ~ the terms and steps: below babs
     CheckBits(w + d * 10 / 3);
     int W = (int)w;
     FullInt rem;
     FullInt y = DivRemByPow10(m << (W - k), (int)pow10, rem);
-    LnCore(y, W, jdef, a, e, newton);
+    LnCore(y, W, steps, a, e, newton);
     if (k != 0 || bigK != 0)
     {
         FullInt l2, l10;
@@ -2542,22 +2702,28 @@ FullInt ChudnovskyPiFixed(int64_t w)
 }
 
 // pi * 2^bits within 2 units; cached, the cache at least doubled when it grows
+thread_local std::shared_ptr<const std::pair<int64_t, FullInt>> t_pi;   // as t_logConstants
+
 FullInt PiFixed(int64_t bits)
 {
     CheckBits(bits);
-    std::shared_ptr<const std::pair<int64_t, FullInt>> c;
+    if (!t_pi || t_pi->first < bits)
     {
-        std::lock_guard<std::mutex> lock(g_piMutex);
-        c = g_pi;
+        std::shared_ptr<const std::pair<int64_t, FullInt>> c;
+        {
+            std::lock_guard<std::mutex> lock(g_piMutex);
+            c = g_pi;
+        }
+        if (!c || c->first < bits)
+        {
+            int64_t nb = std::max<int64_t>(bits, std::min<int64_t>(MaxWorkBits, c ? c->first * 2 : 512));
+            c = std::make_shared<const std::pair<int64_t, FullInt>>(nb, ChudnovskyPiFixed(nb));
+            std::lock_guard<std::mutex> lock(g_piMutex);
+            if (!g_pi || g_pi->first < nb) g_pi = c;
+        }
+        t_pi = std::move(c);
     }
-    if (!c || c->first < bits)
-    {
-        int64_t nb = std::max<int64_t>(bits, std::min<int64_t>(MaxWorkBits, c ? c->first * 2 : 512));
-        c = std::make_shared<const std::pair<int64_t, FullInt>>(nb, ChudnovskyPiFixed(nb));
-        std::lock_guard<std::mutex> lock(g_piMutex);
-        if (!g_pi || g_pi->first < nb) g_pi = c;
-    }
-    return c->second >> (int)(c->first - bits);
+    return t_pi->second >> (int)(t_pi->first - bits);
 }
 
 // the former pi (Machin-like), for the tests: pi * 2^bits within 2 units

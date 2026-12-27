@@ -26,9 +26,10 @@ exponential, logarithms and trigonometry correctly rounded, generic math on .NET
 - `Sin`, `Cos`, `Tan`, `Asin`, `Acos`, `Atan`, `Atan2`, `Sinh`, `Cosh`, `Tanh`, `Asinh`, `Acosh`,
   `Atanh`, and the constants `Pi(digits)`, `E(digits)`: correctly rounded in every mode.
   π by the Chudnovsky series with binary splitting (10^5 digits in about 70 ms, 10^6 in 0.5 s);
-  from a few hundred digits the series are summed by rectangular splitting, from thousands of digits
-  `exp`, `ln` and `pow` by binary splitting (C++ at 1000 digits: `exp` and `sin` about as
-  fast as MPFR on our test machine).
+  from a few hundred digits the series are summed by rectangular splitting, `ln` normalized by
+  factors 1 + 2^−i (a shift and an add each) instead of square roots, from thousands of digits `exp`
+  by binary splitting and from 6000 `ln` by the AGM (C++ on our test machine: `ln` 1.6 to 1.9 times
+  as fast as MPFR from 50 to 1000 digits, `exp` and `sin` about as fast at 1000).
 - Extreme arguments answer at once or throw `OverflowException` before taking memory: exponents far
   apart (`Atan2(1E+1000000000, 1)`), exact powers and logarithms of powers of ten, operands at the
   scale limits, conversions far out of an integer type's range; a function's working precision is
