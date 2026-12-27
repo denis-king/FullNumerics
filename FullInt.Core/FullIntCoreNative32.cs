@@ -130,6 +130,7 @@ namespace FullNumerics
             if (!CanRecip) return 0;   // FULLINT_CPU=baseline
             try { return Fullint64CpuFeatures(); }
             catch (EntryPointNotFoundException) { return 0; }   // an older native DLL
+            catch (DllNotFoundException) { return 0; }   // no native library: the managed core (Mono runs this initializer before NttAvailable's try)
         }
 
         [DllImport(dll, CallingConvention = CallingConvention.Cdecl)]
