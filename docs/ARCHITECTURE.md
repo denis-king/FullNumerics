@@ -107,6 +107,12 @@ Build in `Debug`. NASM then emits CodeView symbols (`-g`) and `link /DEBUG` prod
 
 ## Target architecture
 
+> **Superseded in two points (2026-12-27, FULLFLOAT_DESIGN §12.1).** The family's word order is **most
+> significant word first**, as the five asm cores and C++ are built; the "little-endian limbs" below are not
+> the plan. FullInt stays a sealed class with its 1.0 API; a `FullInteger` struct is not planned. What stays
+> of this picture: a public layer of integer word operations over spans in the FullInt package (FullInt
+> preview.4), on which FullFloat builds its own arithmetic, as FullDecimal builds its own on FullInt.
+
 ```
 FullInteger (readonly struct, generic math)      BigDecimal / BigFloat (later)
         │                                                 │
