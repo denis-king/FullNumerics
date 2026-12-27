@@ -300,11 +300,20 @@ namespace FullNumerics
         /// <summary>
         /// value^exponent rounded by the mode to <paramref name="digits"/> significant digits: an exact
         /// power with no more digits keeps its scale (as <see cref="RoundToPrecision(FullDecimal, int, RoundingMode)"/>),
-        /// a negative exponent divides 1 by the exact power once (as Divide with digits).
+        /// a negative exponent divides 1 by the exact power once (as Divide with digits). An exact power
+        /// far longer than the precision is not built: the result is rounded from e^(exponent·ln|value|)
+        /// (the same correctly rounded value).
         /// </summary>
         public static FullDecimal Pow(FullDecimal value, int exponent, int digits, RoundingMode mode)
         {
             CheckRootArguments(digits, mode);
+            if (exponent != 0 && !value.IsZero)
+            {
+                // an exact power far longer than the precision: rounded from e^(n·ln|x|) instead (stage 11k; the
+                // exact power is only the fallback when Ziv's loop cannot decide, which needs a short exact power)
+                double upper = Math.Abs((double)exponent) * value.MantissaRef().GetBitLength() * 0.30103 + 1;
+                if (upper > 4.0 * digits + 400 && PowIntegerRounded(in value, exponent, digits, mode, out FullDecimal r)) return r;
+            }
             if (exponent >= 0) return RoundToPrecision(PowExact(in value, exponent), digits, mode);
             if (value.IsZero) throw new DivideByZeroException();
             FullDecimal p = PowExact(in value, -(long)exponent);

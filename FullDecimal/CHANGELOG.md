@@ -19,7 +19,8 @@ exponential, logarithms and trigonometry correctly rounded, generic math on .NET
 - `Round`, `Truncate`, `Floor`, `Ceiling`, `RoundToPrecision`; `%`, `Remainder`, `DivRem`.
 - Roots: `Sqrt`, `Cbrt`, `RootN` (19 digits by default, more for more integer digits; an exact root
   always exact, so `Sqrt(x * x) == x`; exactly `digits` digits by the mode on request); the
-  integer power `Pow(x, n)` (exact for n >= 0, by the division rules for n < 0).
+  integer power `Pow(x, n)` (exact for n >= 0, by the division rules for n < 0; with digits, an exact
+  power far longer than the precision is not built: `Pow(1.695, 24154000, 46)` takes well under a millisecond).
 - `Exp`, `Log`, `Log(x, newBase)`, `Log10`, `Log2` and `Pow(x, y)` with a fractional exponent:
   correctly rounded in every mode (19 digits by default); exact cases exact (`Log10(1000) = 3`,
   `Log(8, 4) = 1.5`, `Pow(4, 0.5) = 2`).

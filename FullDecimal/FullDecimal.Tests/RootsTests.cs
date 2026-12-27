@@ -77,6 +77,30 @@ public class RootsTests
     }
 
     [TestMethod]
+    public void Pow_RoundedLongPowerMatchesExact()
+    {
+        // an exact power far longer than the precision is rounded from e^(n·ln|x|) (stage 11k): the same
+        // value as the exact power rounded, or 1 divided by it once for n < 0
+        var rnd = new Random(9003);
+        for (int i = 0; i < 300; i++)
+        {
+            var x = Random(rnd, 12);
+            int n = rnd.Next(200, 3000) * (rnd.Next(2) == 0 ? 1 : -1);
+            int digits = rnd.Next(1, 40);
+            var mode = (RoundingMode)rnd.Next(7);
+            FullDecimal exact = FullDecimal.Pow(x, Math.Abs(n));
+            FullDecimal want = n > 0 ? FullDecimal.RoundToPrecision(exact, digits, mode) : FullDecimal.Divide(FullDecimal.One, exact, digits, mode);
+            FullDecimal got = FullDecimal.Pow(x, n, digits, mode);
+            Assert.AreEqual(want.ToString(CultureInfo.InvariantCulture), got.ToString(CultureInfo.InvariantCulture), $"{x}^{n} at {digits} {mode}");
+        }
+        // a huge exponent with few digits: no exact power of 10^8 digits
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        FullDecimal big = FullDecimal.Pow(D("1.69503903811932365731215"), 24_154_000, 46);
+        Assert.IsTrue(sw.ElapsedMilliseconds < 2000, $"{sw.ElapsedMilliseconds} ms");
+        Assert.AreEqual(FullDecimal.Pow(D("1.69503903811932365731215"), D("24154000.0"), 46), big);
+    }
+
+    [TestMethod]
     public void Errors()
     {
         Assert.ThrowsException<ArgumentOutOfRangeException>(() => FullDecimal.Sqrt(-1));

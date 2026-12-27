@@ -199,7 +199,8 @@ FullDecimal RootN(const FullDecimal& value, int32_t degree);
 FullDecimal RootN(const FullDecimal& value, int32_t degree, int32_t digits, RoundingMode mode = RoundingMode::HalfEven);
 // value^exponent: exact for exponent >= 0 (scale exponent * scale, value^0 = 1), 1 / value^|exponent|
 // by the default division for exponent < 0. With digits: the exact power rounded as RoundToPrecision,
-// or Divide(1, value^|exponent|, digits, mode). std::domain_error for 0 to a negative power.
+// or Divide(1, value^|exponent|, digits, mode); an exact power far longer than the precision is not built
+// (the same value, rounded from e^(exponent ln|value|)). std::domain_error for 0 to a negative power.
 FullDecimal Pow(const FullDecimal& value, int32_t exponent);
 FullDecimal Pow(const FullDecimal& value, int32_t exponent, int32_t digits, RoundingMode mode = RoundingMode::HalfEven);
 // a floating-point exponent would silently become an int (Pow(x, 0.5) == Pow(x, 0)): pass a

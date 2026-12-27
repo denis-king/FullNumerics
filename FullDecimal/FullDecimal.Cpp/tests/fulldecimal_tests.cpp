@@ -461,6 +461,25 @@ static void Roots()
     Expect("Pow(2, -2)", fullnumerics::Pow(FullDecimal(2), -2).ToString(), "0.25", "Pow");
     Expect("Pow(3, -1, 2, Ceiling)", fullnumerics::Pow(FullDecimal(3), -1, 2, fullnumerics::RoundingMode::Ceiling).ToString(), "0.34", "Pow");
     Check(fullnumerics::Pow(FullDecimal(-1), INT32_MAX) == FullDecimal(-1) && fullnumerics::Pow(FullDecimal(1), INT32_MIN) == FullDecimal(1), "Pow(+-1)");
+    // an exact power far longer than the precision is rounded from e^(n ln|x|) (C# Pow_RoundedLongPowerMatchesExact)
+    for (int i = 0; i < 300; i++)
+    {
+        FullDecimal x = RandomValue(rnd, 12, -20, 59);
+        if (x.IsZero()) continue;
+        int n = (int)(200 + rnd() % 2800) * (rnd() % 2 == 0 ? 1 : -1);
+        int digits = 1 + (int)(rnd() % 39);
+        auto mode = static_cast<fullnumerics::RoundingMode>(rnd() % 7);
+        FullDecimal exact = fullnumerics::Pow(x, n < 0 ? -n : n);
+        FullDecimal want = n > 0 ? RoundToPrecision(exact, digits, mode) : Divide(FullDecimal(1), exact, digits, mode);
+        Check(fullnumerics::Pow(x, n, digits, mode).ToString() == want.ToString(), "Pow rounded " + x.ToString() + "^" + std::to_string(n));
+    }
+    {
+        auto t0 = std::chrono::steady_clock::now();
+        FullDecimal big = fullnumerics::Pow(FullDecimal::Parse("1.69503903811932365731215"), 24154000, 46, fullnumerics::RoundingMode::HalfEven);
+        double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        Check(ms < 2000, "Pow(x, 24154000, 46) fast");
+        Check(big == fullnumerics::Pow(FullDecimal::Parse("1.69503903811932365731215"), FullDecimal::Parse("24154000.0"), 46, fullnumerics::RoundingMode::HalfEven), "Pow(x, 24154000, 46)");
+    }
     Throws<std::out_of_range>([] { fullnumerics::Sqrt(FullDecimal(-1)); }, "Sqrt(-1)");
     Throws<std::out_of_range>([] { fullnumerics::RootN(FullDecimal(-16), 4); }, "RootN(-16, 4)");
     Throws<std::out_of_range>([] { fullnumerics::RootN(FullDecimal(16), 0); }, "RootN(16, 0)");

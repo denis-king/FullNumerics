@@ -1124,9 +1124,21 @@ FullDecimal Pow(const FullDecimal& value, int32_t exponent)
     return DivideCore(FullDecimal(1), PowExact(value, -(int64_t)exponent), 0, RoundingMode::HalfEven);
 }
 
+namespace {
+bool PowIntegerRounded(const FullDecimal& x, int64_t n, int32_t digits, RoundingMode mode, FullDecimal& result);
+}
+
 FullDecimal Pow(const FullDecimal& value, int32_t exponent, int32_t digits, RoundingMode mode)
 {
     CheckRootArguments(digits, mode);
+    if (exponent != 0 && !value.IsZero())
+    {
+        // an exact power far longer than the precision: rounded from e^(n ln|x|) instead (C# Pow; the exact
+        // power is only the fallback when Ziv's loop cannot decide, which needs a short exact power)
+        double upper = std::fabs((double)exponent) * (double)value.Mantissa().GetBitLength() * 0.30103 + 1;
+        FullDecimal r;
+        if (upper > 4.0 * digits + 400 && PowIntegerRounded(value, exponent, digits, mode, r)) return r;
+    }
     if (exponent >= 0) return RoundToPrecision(PowExact(value, exponent), digits, mode);
     if (value.IsZero()) throw std::domain_error("division by zero");
     return DivideCore(FullDecimal(1), PowExact(value, -(int64_t)exponent), digits, mode);
@@ -2433,10 +2445,37 @@ int64_t IdealPowScale(const FullDecimal& ys, int64_t s)
 // x^y = e^(y ln x) for x > 0, correctly rounded (the exact cases excluded)
 FullDecimal NearOne(int32_t digits, RoundingMode mode, bool below);
 
-FullDecimal PowZiv(const FullDecimal& x, const FullDecimal& y, int32_t digits, RoundingMode mode)
+// ln x in double for x = M * 10^-s > 0, and a bound on its error (C# LnDouble): M's top 64 bits, the
+// conversions and log within a few units of 2^-53 of each part; 1e-15 of the parts' sum over-counts
+void LnDouble(const FullDecimal& x, double& est, double& err)
+{
+    const FullInt& m = x.Mantissa();
+    int64_t bl = m.GetBitLength();
+    int sh = bl > 64 ? (int)(bl - 64) : 0;
+    double top = static_cast<double>(static_cast<uint64_t>(sh > 0 ? m >> sh : m));
+    double lt = std::log(top), l2 = sh * 0.69314718055994531, l10 = -(double)x.Scale() * 2.3025850929940457;
+    est = lt + l2 + l10;
+    err = 1e-15 * (std::fabs(lt) + l2 + std::fabs(l10)) + 1e-15;
+}
+
+// maxRounds > 0: false when that many rounds leave the rounding undecided (C# PowZiv)
+bool PowZivTry(const FullDecimal& x, const FullDecimal& y, int32_t digits, RoundingMode mode, int maxRounds, FullDecimal& result)
 {
     int64_t bits = StartBits(digits);
     int64_t ay = y.Precision() - 1 - y.Scale();
+    const double Log2Of10 = 3.3219280948873623;
+    // the checks below decide nothing when |y ln x| is well inside the range: ln x in double tells it
+    // without the 64-bit ln for most x (the exact check's bounds hold the true value, and so do these)
+    double lnEst, lnErr;
+    LnDouble(x, lnEst, lnErr);
+    bool inside = false;
+    if (std::fabs(lnEst) > 4 * lnErr)
+    {
+        double zLow = ay * Log2Of10 + std::log2(std::fabs(lnEst) - lnErr);
+        double zHigh = (ay + 1) * Log2Of10 + std::log2(std::fabs(lnEst) + lnErr);
+        inside = zHigh <= 33.3 - 0.5 && zLow >= -(digits + 3) * Log2Of10 - 1 + 0.5;
+    }
+    if (!inside)
     {
         // |z| = |y ln x| from a 64-bit ln x: beyond the scale range, or so small that x^y rounds as 1
         // moved a hair (C# PowZiv)
@@ -2446,11 +2485,14 @@ FullDecimal PowZiv(const FullDecimal& x, const FullDecimal& y, int32_t digits, R
         FullInt lo = Abs(la) - le, hi = Abs(la) + le;
         if (lo.Sign() > 0)
         {
-            const double Log2Of10 = 3.3219280948873623;
             double zLow = ay * Log2Of10 + (double)(lo.GetBitLength() - 1 - lw);
             double zHigh = (ay + 1) * Log2Of10 + (double)(hi.GetBitLength() - lw);
             if (zLow > 33.3) throw std::overflow_error("FullDecimal: the power leaves the scale range.");
-            if (zHigh < -(digits + 3) * Log2Of10 - 1) return NearOne(digits, mode, y.IsNegative() != la.IsNegative());
+            if (zHigh < -(digits + 3) * Log2Of10 - 1)
+            {
+                result = NearOne(digits, mode, y.IsNegative() != la.IsNegative());
+                return true;
+            }
         }
     }
     int64_t ybits = ay > 0 ? ay * 10 / 3 + 4 : 2;
@@ -2476,10 +2518,28 @@ FullDecimal PowZiv(const FullDecimal& x, const FullDecimal& y, int32_t digits, R
         FullInt p, ep;
         int64_t wp, k;
         ExpFixed(z, ez, w, bits, p, ep, wp, k);
-        FullDecimal r;
-        if (TryRoundInterval(p, ep, wp, digits, mode, k, r)) return r;
+        if (TryRoundInterval(p, ep, wp, digits, mode, k, result)) return true;
+        if (--maxRounds == 0) return false;
         bits = NextBits(bits, digits);
     }
+}
+
+FullDecimal PowZiv(const FullDecimal& x, const FullDecimal& y, int32_t digits, RoundingMode mode)
+{
+    FullDecimal r;
+    PowZivTry(x, y, digits, mode, 0, r);
+    return r;
+}
+
+// x^n rounded from e^(n ln|x|), the sign for odd n; false when three rounds leave it undecided (an exact
+// power on a rounding boundary, then short) or x is +-10^k (C# PowIntegerRounded)
+bool PowIntegerRounded(const FullDecimal& x, int64_t n, int32_t digits, RoundingMode mode, FullDecimal& result)
+{
+    if (Abs(x.StripTrailingZeros().Mantissa()).IsOne()) return false;
+    bool negative = x.IsNegative() && (n & 1) != 0;
+    if (!PowZivTry(Abs(x), FullDecimal(FullInt(static_cast<long long>(n))), digits, NegateMode(mode, negative), 3, result)) return false;
+    if (negative) result = -result;
+    return true;
 }
 
 FullDecimal PowLargeIntegral(const FullDecimal& x, const FullDecimal& ys, int32_t digits, RoundingMode mode)
@@ -2525,22 +2585,56 @@ FullDecimal FinishExactPow(FullInt mant, int64_t sc, const FullDecimal& ys, int6
     return FullDecimal(mant, FullDecimal::CheckScale(sc));
 }
 
+// a quick no for most values that are not q-th powers, before the root (C# MaybePower): a q-th power with
+// q even is a square, with 5 | q a fifth power; squares have few residues mod 64, 63, 65 and 11, fifth
+// powers mod 11 only 0, 1 and 10; one pass divides by their product
+bool MaybePower(const FullInt& p, int64_t q)
+{
+    struct Tables
+    {
+        bool s64[64] = {}, s63[63] = {}, s65[65] = {}, s11[11] = {};
+        Tables()
+        {
+            for (int i = 0; i < 65; i++) { s64[i * i % 64] = true; s63[i * i % 63] = true; s65[i * i % 65] = true; s11[i * i % 11] = true; }
+        }
+    };
+    static const Tables t;
+    uint64_t r = DivRem(nullptr, p, 2882880ull);   // 64 * 63 * 65 * 11
+    if ((q & 1) == 0 && !(t.s64[r % 64] && t.s63[r % 63] && t.s65[r % 65] && t.s11[r % 11])) return false;
+    if (q % 5 == 0) { uint64_t u = r % 11; if (u != 0 && u != 1 && u != 10) return false; }
+    return true;
+}
+
 // x^(a/q) for x = P0 * 2^E2 * 5^E5 exact when P0 is a q-th power and q divides E2 and E5; no power of
 // ten is built (C# TryExactPow)
 bool TryExactPow(const FullDecimal& x, const FullDecimal& ys, int32_t digits, RoundingMode mode, FullDecimal& result)
 {
     const FullInt& my = ys.Mantissa();
     int64_t sy = ys.Scale();
-    FullInt amy = Abs(my), tmp;
-    int64_t t2 = std::min<int64_t>(sy, TrailingZeroBits(amy));
-    int64_t t5 = std::min<int64_t>(sy, Valuation5(amy, sy, tmp));
+    int64_t t2, t5, al;
+    if (my.GetBitLength() <= 62)
+    {
+        // a mantissa in a word: the same in integers (no FullInt division at a few bits)
+        uint64_t v = static_cast<uint64_t>(static_cast<int64_t>(Abs(my)));
+        t2 = std::min<int64_t>(sy, std::countr_zero(v));
+        v >>= t2;
+        t5 = 0;
+        while (t5 < sy && v % 5 == 0) { v /= 5; t5++; }
+        al = my.IsNegative() ? -static_cast<int64_t>(v) : static_cast<int64_t>(v);
+    }
+    else
+    {
+        FullInt amy = Abs(my), tmp;
+        t2 = std::min<int64_t>(sy, TrailingZeroBits(amy));
+        t5 = std::min<int64_t>(sy, Valuation5(amy, sy, tmp));
+        FullInt a = (my >> (int)t2) / Pow(FullInt(5), (int)t5);
+        if (a.GetBitLength() > 62) return false;
+        al = static_cast<int64_t>(a);
+    }
     int64_t i2 = sy - t2, i5 = sy - t5;
     if (i2 > 62 || i5 > 26) return false;
     int64_t q = 1LL << i2;
     for (int64_t t = 0; t < i5; t++) { if (q > INT64_MAX / 5) return false; q *= 5; }
-    FullInt a = (my >> (int)t2) / Pow(FullInt(5), (int)t5);
-    if (a.GetBitLength() > 62) return false;
-    int64_t al = static_cast<int64_t>(a);
     FullDecimal xs = x.StripTrailingZeros();
     FullInt m0 = Abs(xs.Mantissa());
     int64_t s0 = xs.Scale();
@@ -2554,6 +2648,7 @@ bool TryExactPow(const FullDecimal& x, const FullDecimal& ys, int32_t digits, Ro
     FullInt bigP = p0;
     if (q > 1 && !p0.IsOne())
     {
+        if (!MaybePower(p0, q)) return false;
         FullInt rem;
         FullInt root = IntegerRootRem(p0, (int)q, rem);
         if (!rem.IsZero()) return false;

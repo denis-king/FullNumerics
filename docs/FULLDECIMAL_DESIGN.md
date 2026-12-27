@@ -1234,9 +1234,10 @@ MPFR's `rootn`; 3,000 random values up to 120 digits for `Sqrt(x * x) == |x|`, `
 against `Divide(1, ·)`; the errors and the extremes (±`MaxScale`). C#: 49 tests on net8.0, 48 on
 net48; C++: 629,642 checks under MSVC and GCC 13.
 
-**Later:** `Pow(x, n, digits)` builds the exact power first; for a huge n with few digits a rounded
+~~**Later:** `Pow(x, n, digits)` builds the exact power first; for a huge n with few digits a rounded
 power (binary powering with guard digits and a Ziv check) is cheaper - with stage 9b, which needs
-that machinery anyway.
+that machinery anyway.~~ Done in 11k (§30): an exact power longer than 4·digits + 400 digits is rounded
+from e^(n·ln|x|).
 
 ## 26. Stage 9b results (2026-12-22)
 
@@ -2037,10 +2038,35 @@ new alternated, µs:
 (was 0.80), 1.04 at 500, 1.1 at 1000; `sin` 0.85 at 300 (0.76), 0.96 to 1.0 at 500, 1.13 at 1000; `ln` 2.0 at
 300.
 
+**11k, `pow` at 19 to 300 digits and the rounded integer power (2026-12-27):** profiled at 19 digits
+(x = 1.2345…, y = 2.5): the check of |y·ln x| against the scale range and against "rounds as 1" took a
+64-bit `ln` as dear as the real one, and the exact-case test `TryExactPow` 15 % (for y = 2.5 a square
+root of x's 75-bit mantissa, and FullInt divisions of one-word numbers). Now:
+
+- ln x in double with a bound on its error (x's top 64 bits, the parts' error over-counted): when
+  |y·ln x| lies well inside both limits the 64-bit `ln` is skipped (the exact check's bounds hold the true
+  value, so do these: the same decisions);
+- `MaybePower` before the root: a q-th power with q even is a square, with 5 | q a fifth power; squares
+  have few residues mod 64, 63, 65 and 11, fifth powers mod 11 only 0, 1, 10, one pass divides by
+  2 882 880; y's mantissa in a word is split into a / q in integers;
+- `Pow(x, n, digits)` (also an integral y) built the exact power first: `1.695…^24154000` at 46 digits
+  took 62 s (the 9a note above). An exact power longer than 4·digits + 400 digits (from n and the
+  mantissa's bit length) is now rounded from e^(n·ln|x|) by `PowZiv`, the sign for odd n; such a power has
+  more than digits + 1 significant digits (no trailing zeros once x's are stripped), so it is never on a
+  rounding boundary; three undecided rounds would fall back to the exact power. Now 0.05 ms at 46 digits
+  (.NET, warm).
+
+Checked: old and new on 40 000 random powers (exact ones, the overflow / near-one edges, x near 1, wide
+scales; the long integer powers skipped for the old build) digit for digit; the rounded integer power
+against the exact power rounded on 300 random cases (C# and C++). C++ `pow`, old and new alternated: 1.50×
+at 19 digits, 1.45× at 50, 1.25× at 100, 1.11× at 300; .NET 1.38 to 1.45× at 19 digits, 1.2 to 1.3× at 50
+to 300. Against MPFR (C++): 1.07 at 19 digits (was 0.67), 1.5 at 50, 1.7 at 100, 1.45 at 300, 1.3 to 1.4
+at 1000.
+
 **Next in stage 11** (added to the plan, §11): ~~**11b** the functions at thousands of digits by
 binary splitting~~ (done, above); **11c** `sqrt` and the division against MPFR; **11d** the small `decimal` gaps in
 .NET; **11e** `mul` of short values in C++ (done, above); ~~**11f** the functions at 100 to 10⁴ digits by
 rectangular splitting~~ (done, above); ~~**11g** `ln` by the AGM~~ (done, above); the published tables (the
-laptop's usual load from other sessions is fine for them, the user's call 2026-12-26). Optional after 11j:
-`pow` at 19 digits (0.67 of MPFR); `Round` of a long value against libmpdec. For the FullInt session: long
+laptop's usual load from other sessions is fine for them, the user's call 2026-12-26). Optional after 11k:
+`Round` of a long value against libmpdec. For the FullInt session: long
 `ToString` / `Parse`.
