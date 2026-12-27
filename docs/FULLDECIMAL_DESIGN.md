@@ -2067,6 +2067,32 @@ at 1000.
 binary splitting~~ (done, above); **11c** `sqrt` and the division against MPFR; **11d** the small `decimal` gaps in
 .NET; **11e** `mul` of short values in C++ (done, above); ~~**11f** the functions at 100 to 10⁴ digits by
 rectangular splitting~~ (done, above); ~~**11g** `ln` by the AGM~~ (done, above); the published tables (the
-laptop's usual load from other sessions is fine for them, the user's call 2026-12-26). Optional after 11k:
-`Round` of a long value against libmpdec. For the FullInt session: long
-`ToString` / `Parse`.
+laptop's usual load from other sessions is fine for them, the user's call 2026-12-26). For the FullInt
+session: long `ToString` / `Parse`.
+
+**`Round` of a long value (2026-12-27): measured, handed to FullInt.** `Round` and `RoundToPrecision` of
+a long value are `FullInt.DivideByPow10`; nothing of FullDecimal's own is in the way. C++, core 8, the
+mantissa bench (`fulldecimal_bench_mpdec --ops round7,roundhalf,roundmost`); the cell is libmpdec's time
+divided by FullInt's, so above 1 FullInt is faster, below 1 slower (0.05 = 20 times slower):
+
+| cut | 4 words | 64 | 1024 | 10,000 |
+|---|---|---|---|---|
+| 7 digits (round7) | 1.55 | 0.47 | 0.46 | 0.59 |
+| half the digits (roundhalf) | 0.39 | 0.14 | 0.02 | 0.01 |
+| all but 7 digits (roundmost, `Round(x, 2)` of a long fraction) | 0.45 | 0.15 | 0.02 | 0.00 (16.5 µs against 27 ns) |
+
+- **All but a few digits** (a short quotient): FullInt divides by the whole 10^k. A prototype
+  (scratch, C++, public API) takes the quotient from the top words of m and bounds of 5^k kept to
+  qbits + 128 bits (two powerings, down and up, cached for the last k), x = m / 10^k in
+  [M / hi, (M + 1) / lo) with M = |m| >> t; one division of a few words decides the half step, or says
+  undecided (exact multiples and halves of 10^k, then the exact path). Checked against `DivideByPow10`
+  on 106,120 cases, all modes, exact multiples / halves / one off them: 0 wrong; every random case of a
+  short quotient decided. 190 ns at any size (1.35 µs with the bounds not cached) against 9.45 µs at
+  10,000 words, 1.1 µs at 1024; slower than the exact path below about 512 words, as written (it
+  allocates). It belongs in `DivideByPow10` (both signs: in C# FullDecimal cannot reach a negative
+  mantissa's top words without copying it), so it went to the FullInt session for preview.4.
+- **7 digits:** one pass dividing by a word, about 5 ns a word, twice libmpdec: for FullInt (the
+  divisor is a constant: a reciprocal instead of `div`).
+- **Half the digits:** a real division of n words by n/2, inherent to the binary mantissa (libmpdec
+  drops words); dividing `m >> k` by 5^k instead of 10^k saves the k low bits on both sides, a modest
+  gain, also for FullInt.
