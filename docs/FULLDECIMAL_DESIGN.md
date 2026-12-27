@@ -2014,10 +2014,33 @@ worst below 1/2 of the bound. C++, old and new alternated, µs:
 0.80, 0.97. What is left at 19 digits is mostly FullInt's `IntegerSqrt` at a few words (260 to 800 bits:
 10 times a product, 3 to 4 times a division; for the FullInt session) and the fixed costs around it.
 
+**11j, the series' blocks at 200 to 1000 digits (2026-12-27):** `exp` at 300 digits spent 70 % in
+`RectSeries`, and there mostly in the block's scalar steps, not its full products: each term's cofactor
+was a FullInt (a product of short integers built by FullInt products), the block's sum was added in place
+(in C++ an in-place add with no free word above the value reallocates) and the block's division went
+through FullInt's general division. Now the cofactor is a word while it fits (a FullInt only past 64 bits),
+a term is a word times P_i (one pass), the block divides by a word, and in C++ the sum and the products go
+into the other object of a pair. The halvings (j = 1.8·bits^(1/3)) and the block width (√n) re-swept on a
+quiet core: flat within the noise, kept. Checked: 48 000 random arguments of the series (exp, ln, sin, atan,
+sinh) against the bound, the worst below 2/3; `sin` 15 000 and `ln` 15 120 as in 11h / 11i. C++, old and
+new alternated, µs:
+
+| op | 19 to 100 digits | 300 | 1000 |
+|---|---|---|---|
+| exp | unchanged | 12.0 → 11.0 | 66.3 → 62.5 |
+| sin | unchanged | 11.7 → 9.95 | 58.2 → 54.2 |
+| sinh | unchanged | 11.7 → 10.2 | 66.9 → 64.1 |
+| ln | unchanged | 7.18 → 6.16 | 31.7 → 30.2 |
+| atan | unchanged | 20.7 → 19.3 | 102 → 100 |
+
+.NET 1.04 to 1.16× at 300 to 1000 digits. Against MPFR (C++, the same run, core 8): `exp` 0.95 at 300 digits
+(was 0.80), 1.04 at 500, 1.1 at 1000; `sin` 0.85 at 300 (0.76), 0.96 to 1.0 at 500, 1.13 at 1000; `ln` 2.0 at
+300.
+
 **Next in stage 11** (added to the plan, §11): ~~**11b** the functions at thousands of digits by
 binary splitting~~ (done, above); **11c** `sqrt` and the division against MPFR; **11d** the small `decimal` gaps in
 .NET; **11e** `mul` of short values in C++ (done, above); ~~**11f** the functions at 100 to 10⁴ digits by
 rectangular splitting~~ (done, above); ~~**11g** `ln` by the AGM~~ (done, above); the published tables (the
-laptop's usual load from other sessions is fine for them, the user's call 2026-12-26). Optional after 11i:
-`exp` at 300 digits (0.80 of MPFR), `pow` at 19 (0.67); `Round` of a long value against libmpdec. For the FullInt session: long
+laptop's usual load from other sessions is fine for them, the user's call 2026-12-26). Optional after 11j:
+`pow` at 19 digits (0.67 of MPFR); `Round` of a long value against libmpdec. For the FullInt session: long
 `ToString` / `Parse`.

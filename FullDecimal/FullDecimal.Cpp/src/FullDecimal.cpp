@@ -1604,6 +1604,29 @@ int Halvings(int64_t bits, double c, double s)
     return (int)(bits < SmallSeriesBits ? std::sqrt((double)bits) * s : std::pow((double)bits, 1.0 / 3) * c);
 }
 
+// a product of a series' short integers a(k): a word while it fits, then a FullInt (C# RectCofactor);
+// a word times or into a FullInt is one pass, not a FullInt product or division
+struct RectCofactor
+{
+    uint64_t w = 1;
+    FullInt big;
+    bool isBig = false;
+
+    void Times(uint64_t a)
+    {
+        if (!isBig)
+        {
+            uint64_t lo, hi = FullHelper::BigMul(w, a, &lo);
+            if (hi == 0) { w = lo; return; }
+            big = FullInt(w);
+            isBig = true;
+        }
+        big = big * FullInt(a);
+    }
+    void MultiplyInto(FullInt& r, const FullInt& x) const { if (isBig) Multiply(r, x, big); else Multiply(r, x, w); }
+    void DivideInto(FullInt& q, const FullInt& x) const { if (isBig) q = x / big; else DivRem(&q, x, w); }
+};
+
 // Taylor-type series by rectangular splitting (C# RectSeries), y = Y * 2^-W in [0, 1/2), Y exact:
 //   factorial: sum_{k < N} (+-y)^k / (a(1)...a(k))      plain: sum_{k < N} (+-y)^k / a(k)
 // the powers P_i = floor(P_{i-1} Y / 2^W), i <= m ~ sqrt(N), once (pw keeps them for a second series of
@@ -1678,12 +1701,14 @@ FullInt RectSeries(const FullInt& Y, int W, bool alternate, bool plain, Fa a, st
     if (pw.empty()) { pw.push_back(One() << W); pw.push_back(Y); }
     while ((int)pw.size() <= top)
     {
-        FullInt t;
-        Multiply(t, pw.back(), Y);
-        ShiftRight(t, t, W);
+        FullInt t, pr;
+        Multiply(pr, pw.back(), Y);
+        ShiftRight(t, pr, W);
         pw.push_back(std::move(t));
     }
-    FullInt acc, x, q, d, t;
+    // each step into the other buffer of a pair (FullInt's in-place forms cost more at a few words)
+    FullInt acc, x0, x1, t, t2;
+    FullInt *x = &x0, *xNext = &x1;
     double e = 0;
     for (int64_t b = blocks - 1; b >= 0; b--)
     {
@@ -1691,16 +1716,17 @@ FullInt RectSeries(const FullInt& Y, int W, bool alternate, bool plain, Fa a, st
         int cnt = (int)std::min<int64_t>(m, n - base);
         // x = sum_i (+-1)^i P_i Q_i over d: factorial Q_i = a(base+i+1)...a(base+cnt-1), d = Q_0;
         // plain d = a(base)...a(base+cnt-1), Q_i = d / a(base+i)
-        x = FullInt();
+        *x = FullInt();
         double inner = 0;
+        RectCofactor d;
         if (!plain)
         {
-            q = One();
             for (int i = cnt - 1; i >= 0; i--)
             {
-                Multiply(t, pw[i], q);
-                if (alternate && (i & 1)) Subtract(x, x, t); else Add(x, x, t);
-                if (i > 0) q = q * FullInt(a(base + i));
+                d.MultiplyInto(t, pw[i]);
+                if (alternate && (i & 1)) Subtract(*xNext, *x, t); else Add(*xNext, *x, t);
+                std::swap(x, xNext);
+                if (i > 0) d.Times(a(base + i));
             }
             double prod = 1;
             for (int i = 2; i < cnt; i++)
@@ -1708,45 +1734,50 @@ FullInt RectSeries(const FullInt& Y, int W, bool alternate, bool plain, Fa a, st
                 prod *= (double)a(base + i - 1);
                 inner += (i - 1) / (prod * (double)a(base + i));
             }
-            d = q;
         }
         else
         {
-            d = One();
-            for (int i = 0; i < cnt; i++) d = d * FullInt(a(base + i));
+            for (int i = 0; i < cnt; i++) d.Times(a(base + i));
             for (int i = 0; i < cnt; i++)
             {
-                DivRem(&q, d, a(base + i));
-                Multiply(t, pw[i], q);
-                if (alternate && (i & 1)) Subtract(x, x, t); else Add(x, x, t);
+                if (d.isBig)
+                {
+                    FullInt q;
+                    DivRem(&q, d.big, a(base + i));
+                    Multiply(t, pw[i], q);
+                }
+                else Multiply(t, pw[i], d.w / a(base + i));
+                if (alternate && (i & 1)) Subtract(*xNext, *x, t); else Add(*xNext, *x, t);
+                std::swap(x, xNext);
                 if (i >= 2) inner += (i - 1) / (double)a(base + i);
             }
         }
         if (b == blocks - 1)
         {
-            acc = x / d;
+            d.DivideInto(acc, *x);
             e = inner + 1;
             continue;
         }
         // factorial: acc = (x a(base+m) + (+-1)^m floor(P_m acc / 2^W)) / (d a(base+m))
         // plain:     acc = x / d + (+-1)^m floor(P_m acc / 2^W)
-        Multiply(t, pw[m], acc);
-        ShiftRight(t, t, W);
+        Multiply(t2, pw[m], acc);
+        ShiftRight(t, t2, W);
         bool minus = alternate && (m & 1);
         if (!plain)
         {
             uint64_t am = a(base + m);
-            x = x * FullInt(am);
-            if (minus) Subtract(x, x, t); else Add(x, x, t);
+            Multiply(*xNext, *x, am);
+            if (minus) Subtract(*x, *xNext, t); else Add(*x, *xNext, t);
             double da = (double)am;
             for (int i = 1; i < cnt; i++) da *= (double)a(base + i);
-            acc = x / (d * FullInt(am));
+            d.Times(am);
+            d.DivideInto(acc, *x);
             e = (e + 2.0 * (m - 1) + 1) / da + inner + 1;
         }
         else
         {
-            acc = x / d;
-            if (minus) Subtract(acc, acc, t); else Add(acc, acc, t);
+            d.DivideInto(t2, *x);
+            if (minus) Subtract(acc, t2, t); else Add(acc, t2, t);
             e = e + 2.0 * (m - 1) + 1 + inner + 1;
         }
     }
@@ -1754,8 +1785,8 @@ FullInt RectSeries(const FullInt& Y, int W, bool alternate, bool plain, Fa a, st
     if (first)
     {
         // x acc: acc's error times x <= 1, the floor
-        Multiply(acc, acc, *first);
-        ShiftRight(acc, acc, W);
+        Multiply(t, acc, *first);
+        ShiftRight(acc, t, W);
         err += 1;
     }
     return acc;

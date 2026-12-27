@@ -26,6 +26,37 @@ namespace FullNumerics
 
     internal static class RectSeries
     {
+        // a product of a series' short integers a(k): a word while it fits, then a FullInt (C++ RectCofactor);
+        // a word times or into a FullInt is one pass, not a FullInt product or division (stage 11j)
+        private struct Cofactor
+        {
+            public ulong Word;
+            public FullInt? Big;
+
+            public Cofactor(ulong w) { Word = w; Big = null; }
+
+            public void Times(ulong a)
+            {
+                if (Big is null)
+                {
+                    ulong hi = FullHelper.BigMul(Word, a, out ulong lo);
+                    if (hi == 0) { Word = lo; return; }
+                    Big = new FullInt(Word);
+                }
+                FullInt.Multiply(Big, Big, a);
+            }
+
+            public readonly void MultiplyInto(FullInt r, FullInt x)
+            {
+                if (Big is not null) FullInt.Multiply(r, x, Big); else FullInt.Multiply(r, x, Word);
+            }
+
+            public readonly void DivideInto(FullInt q, FullInt x)
+            {
+                if (Big is not null) FullInt.DivRem(q, new FullInt(), x, Big); else FullInt.DivRem(q, x, Word);
+            }
+        }
+
         // a series this short, or this narrow, goes term by term: rectangular splitting pays when the full
         // products dominate the scalar steps (measured, stage 11f)
         internal const long ShortTerms = 16;
@@ -65,12 +96,14 @@ namespace FullNumerics
             if (pw.Count == 0) { pw.Add(FullInt.One << W); pw.Add(Y); }
             while (pw.Count <= top)
             {
-                var p = new FullInt();
-                FullInt.Multiply(p, pw[pw.Count - 1], Y);
-                FullInt.ShiftRight(p, p, W);
+                FullInt p = new FullInt(), pr = new FullInt();
+                FullInt.Multiply(pr, pw[pw.Count - 1], Y);
+                FullInt.ShiftRight(p, pr, W);
                 pw.Add(p);
             }
-            FullInt acc = new FullInt(), x = new FullInt(), t = new FullInt(), q = new FullInt(), d;
+            // the products and shifts into another object (FullInt's in-place forms of those cost more at a
+            // few words; the sums in place cost the same or less: measured, stage 11h)
+            FullInt acc = new FullInt(), x = new FullInt(), t = new FullInt(), t2 = new FullInt(), q = new FullInt();
             double e = 0;
             for (long b = blocks - 1; b >= 0; b--)
             {
@@ -80,14 +113,14 @@ namespace FullNumerics
                 // plain d = a(bs)…a(bs+cnt−1), Qᵢ = d / a(bs+i)
                 x = new FullInt();
                 double inner = 0;
+                var d = new Cofactor(1);
                 if (!plain)
                 {
-                    q = new FullInt(FullInt.One);
                     for (int i = cnt - 1; i >= 0; i--)
                     {
-                        FullInt.Multiply(t, pw[i], q);
+                        d.MultiplyInto(t, pw[i]);
                         if (alternate && (i & 1) != 0) FullInt.Subtract(x, x, t); else FullInt.Add(x, x, t);
-                        if (i > 0) FullInt.Multiply(q, q, a.A(bs + i));
+                        if (i > 0) d.Times(a.A(bs + i));
                     }
                     double prod = 1;
                     for (int i = 2; i < cnt; i++)
@@ -95,45 +128,47 @@ namespace FullNumerics
                         prod *= a.A(bs + i - 1);
                         inner += (i - 1) / (prod * a.A(bs + i));
                     }
-                    d = q;
                 }
                 else
                 {
-                    d = new FullInt(FullInt.One);
-                    for (int i = 0; i < cnt; i++) FullInt.Multiply(d, d, a.A(bs + i));
+                    for (int i = 0; i < cnt; i++) d.Times(a.A(bs + i));
                     for (int i = 0; i < cnt; i++)
                     {
-                        FullInt.DivRem(q, d, a.A(bs + i));
-                        FullInt.Multiply(t, pw[i], q);
+                        if (d.Big is not null)
+                        {
+                            FullInt.DivRem(q, d.Big, a.A(bs + i));
+                            FullInt.Multiply(t, pw[i], q);
+                        }
+                        else FullInt.Multiply(t, pw[i], d.Word / a.A(bs + i));
                         if (alternate && (i & 1) != 0) FullInt.Subtract(x, x, t); else FullInt.Add(x, x, t);
                         if (i >= 2) inner += (i - 1) / (double)a.A(bs + i);
                     }
                 }
                 if (b == blocks - 1)
                 {
-                    acc = x / d;
+                    d.DivideInto(acc, x);
                     e = inner + 1;
                     continue;
                 }
                 // factorial: acc = (x·a(bs+m) + (±1)^m·⌊P_m·acc / 2^W⌋) / (d·a(bs+m))
                 // plain:     acc = x / d + (±1)^m·⌊P_m·acc / 2^W⌋
-                FullInt.Multiply(t, pw[m], acc);
-                FullInt.ShiftRight(t, t, W);
+                FullInt.Multiply(t2, pw[m], acc);
+                FullInt.ShiftRight(t, t2, W);
                 bool minus = alternate && (m & 1) != 0;
                 if (!plain)
                 {
                     ulong am = a.A(bs + m);
-                    FullInt.Multiply(x, x, am);
-                    if (minus) FullInt.Subtract(x, x, t); else FullInt.Add(x, x, t);
+                    FullInt.Multiply(t2, x, am);
+                    if (minus) FullInt.Subtract(t2, t2, t); else FullInt.Add(t2, t2, t);
                     double da = am;
                     for (int i = 1; i < cnt; i++) da *= a.A(bs + i);
-                    FullInt.Multiply(d, d, am);
-                    acc = x / d;
+                    d.Times(am);
+                    d.DivideInto(acc, t2);
                     e = (e + 2.0 * (m - 1) + 1) / da + inner + 1;
                 }
                 else
                 {
-                    acc = x / d;
+                    d.DivideInto(acc, x);
                     if (minus) FullInt.Subtract(acc, acc, t); else FullInt.Add(acc, acc, t);
                     e = e + 2.0 * (m - 1) + 1 + inner + 1;
                 }
@@ -142,8 +177,8 @@ namespace FullNumerics
             if (first is not null)
             {
                 // x·acc: acc's error times x ≤ 1, the floor
-                FullInt.Multiply(acc, acc, first);
-                FullInt.ShiftRight(acc, acc, W);
+                FullInt.Multiply(t, acc, first);
+                FullInt.ShiftRight(acc, t, W);
                 err += 1;
             }
             return acc;
