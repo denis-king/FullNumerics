@@ -3,6 +3,7 @@
 // powers, Exp and the logarithms, trigonometry, the inverse and hyperbolic functions, pi and e.
 #include <fullnumerics/FullDecimal.h>
 
+#include <algorithm>
 #include <bit>
 #include <charconv>
 #include <cmath>
