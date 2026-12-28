@@ -1,9 +1,13 @@
 # FullDecimal for C++
 
-`fullnumerics::FullDecimal` is an arbitrary-precision decimal number for C++20: a value type with the
-usual operators, exact `+ − ×`, division and functions correctly rounded to the digits you ask for,
-on [FullInt](../../FullInt.Cpp/README.md)'s assembly kernels. The C++ mirror of the
-[.NET library](../README.md): the same rules, the same digits. MIT license.
+`fullnumerics::FullDecimal` is an arbitrary-precision decimal number for C++20. It is a value type with
+the usual operators: `+ − ×` are exact, and division and the functions are correctly rounded to the
+digits you ask for. It runs on [FullInt](../../FullInt.Cpp/README.md)'s assembly kernels. It is the C++
+mirror of the [.NET library](../README.md), with the same rules and the same digits. MIT license.
+
+> **Status: first preview, `0.1.0-preview.1`.** The API may still change before 1.0.
+> [What changed](../CHANGELOG.md), [every operation](../../docs/FULLDECIMAL_OPERATIONS.md) (the C#
+> reference; C++ has the same names), [the design](../../docs/FULLDECIMAL_DESIGN.md).
 
 ```cpp
 #include <fullnumerics/FullDecimal.h>
@@ -14,13 +18,13 @@ using namespace fullnumerics;
 int main()
 {
     FullDecimal a = FullDecimal::Parse("1.50"), b = FullDecimal::Parse("0.25");
-    std::cout << a + b << " " << a * b << "\n";                    // 1.75 0.3750 (exact, scale kept)
-    std::cout << FullDecimal(1) / FullDecimal(3) << "\n";          // 0.3333333333333333333 (19 digits)
-    std::cout << Divide(FullDecimal(2), FullDecimal(3), 5, RoundingMode::Down) << "\n";   // 0.66666
-    std::cout << Round(FullDecimal::Parse("2.675"), 2) << "\n";    // 2.68 (decimal: no binary surprise)
-    std::cout << Exp(FullDecimal(1), 50) << "\n";                  // e to 50 digits, correctly rounded
-    std::cout << Pi(30) << "\n";                                   // 3.14159265358979323846264338328
-    if (FullDecimal::Parse("1.50") == FullDecimal::Parse("1.5")) { /* equal, the same std::hash */ }
+    std::cout << a + b << " " << a * b << "\n";              // 1.75 0.3750 (exact, the scale kept)
+    std::cout << FullDecimal(1) / 3 << "\n";                 // 0.3333333333333333333 (19 digits)
+    std::cout << Divide(2, 3, 5, RoundingMode::Down) << "\n";  // 0.66666
+    std::cout << Round(FullDecimal::Parse("2.675"), 2) << "\n";  // 2.68 (decimal: no binary surprise)
+    std::cout << Exp(1, 50) << "\n";                         // e to 50 digits, correctly rounded
+    std::cout << Pi(30) << "\n";                             // 3.14159265358979323846264338328
+    if (FullDecimal::Parse("1.50") == FullDecimal::Parse("1.5")) { /* equal, with the same std::hash */ }
 }
 ```
 
@@ -29,43 +33,85 @@ find_package(FullDecimal CONFIG REQUIRED)       # finds FullInt too
 target_link_libraries(app PRIVATE FullDecimal::FullDecimal)
 ```
 
+## What it is for
+
+Money and accounting with more digits than `double` or IEEE decimal types hold, formulas that need
+`exp`, `pow` or `log` to a stated precision, reference values and test oracles (π, e or `sqrt(2)` to
+a thousand digits, every digit correct), and porting code from Python's `decimal`.
+
 ## Why use it
 
-- **Against libmpdec** (the decimal library behind Python's `decimal`): the same results digit for
-  digit, with multiplication up to 25×, division up to 31× and `Exp` / `Log` / `Pow` 6-21× faster at
-  19 digits and hundreds to thousands of times faster at 1000-10,000 digits; correctly rounded
-  functions in all seven rounding modes; trigonometry (libmpdec has none).
-- **Against MPFR** (binary floating point with correctly rounded functions): decimal results with
-  no conversion; level or faster in `exp`, `ln`, `log10`, `pow`, `atan` at most sizes; MIT instead of
-  LGPL, so a static link into a closed product needs nothing more.
-- **Windows and MSVC first-class**, as FullInt: CMake, ready-built archives, a vcpkg port.
-- **A value type.** Copy, move, `+ − × / %`, `<=>`, `==` (`1.50 == 1.5`), `std::hash`, `std::ostream`;
-  no init / clear calls.
+| | Digits | Functions | `1.50` kept | License |
+|---|---|---|---|---|
+| **FullDecimal** | any (scale up to ±10⁹) | `sqrt`, `exp`, `log`, `pow`, trigonometry, correctly rounded in 7 modes | yes, and `1.50 == 1.5` | MIT |
+| libmpdec (Python's `decimal`) | any | `sqrt`, `exp`, `ln`, `log10`, `pow`; no trigonometry | yes | BSD |
+| MPFR | any, binary | all, correctly rounded | (binary) | LGPL |
+| Boost.Multiprecision `cpp_dec_float` | fixed at compile time | yes, not documented as correctly rounded | no | Boost |
+| Intel Decimal Floating-Point Math Library | 7, 16 or 34 (IEEE 754 decimal) | yes, at those precisions | yes | BSD |
+
+- **Against libmpdec** (measured): the same results, digit for digit. FullDecimal is up to 25× faster
+  in multiplication and up to 31× in division; `exp`, `ln` and `pow` are 6-21× faster at 19 digits and
+  hundreds to thousands of times faster at 1000-10,000 digits. The functions are correctly rounded in
+  all seven rounding modes, and there is trigonometry. libmpdec is faster in `ToString` of long values
+  and in `Round` of a long value.
+- **Against MPFR** (measured): the results are decimal, with no conversion. FullDecimal is level or
+  faster in `exp`, `ln`, `log10`, `pow` and `atan` at most sizes, and behind in `sqrt` and division
+  (0.27-0.75) and in `sin` below 1000 digits (0.65-0.87). It is MIT-licensed, so a static link into a
+  closed product needs only the MIT notice, where LGPL asks for relinking.
+- Boost's `cpp_dec_float` and Intel's library were not measured; the table gives what their
+  documentation states.
+- **Windows and MSVC are first-class**, as for FullInt: CMake, ready-built archives and a vcpkg port.
+- **A value type.** Copy, move, `+ − × / %`, `<=>`, `==` (`1.50 == 1.5`), `std::hash` and
+  `std::ostream` work; there are no init or clear calls, and no global precision setting.
 
 ## What is in it
 
-Everything in `<fullnumerics/FullDecimal.h>`, under the C# names (free functions where C# has static
-methods):
-- **Arithmetic:** `+ − ×` exact; `/` to 19 significant digits (more when the quotient has more
-  integer digits); `Divide(a, b, digits, mode)`; `Add`, `Subtract`, `Multiply(a, b, digits, mode)`;
-  `%`, `Remainder`, `DivRem` (the integer quotient).
-- **Rounding:** `RoundingMode::HalfEven` (the default), `HalfUp`, `HalfDown`, `Down`, `Up`, `Floor`,
-  `Ceiling`; `Round(x, decimals, mode)`, `Truncate`, `Floor`, `Ceiling`, `RoundToPrecision`
+Everything is in `<fullnumerics/FullDecimal.h>`, under the C# names (free functions where C# has
+static methods):
+- **Arithmetic.** `+ − ×` are exact. `/` gives 19 significant digits, or more when the quotient has
+  more integer digits; `Divide(a, b, digits, mode)` gives the digits you choose. `Add`, `Subtract` and
+  `Multiply(a, b, digits, mode)` round; `%`, `Remainder` and `DivRem` give the integer quotient.
+- **Rounding.** `RoundingMode::HalfEven` (the default), `HalfUp`, `HalfDown`, `Down`, `Up`, `Floor`
+  and `Ceiling`; `Round(x, decimals, mode)`, `Truncate`, `Floor`, `Ceiling`, `RoundToPrecision`
   (significant digits).
-- **Roots and powers:** `Sqrt`, `Cbrt`, `RootN`, `Pow(x, n)` (exact for n ≥ 0) and `Pow(x, y)`.
-- **Functions**, correctly rounded, exact where the result is exact: `Exp`, `Log`, `Log10`, `Log2`,
+- **Roots and powers.** `Sqrt`, `Cbrt`, `RootN`, `Pow(x, n)` (exact for n ≥ 0) and `Pow(x, y)`.
+  `Pow(x, 2.5)` does not compile on purpose: a `double` is binary, so write `FullDecimal::Parse("2.5")`.
+- **Functions**, correctly rounded and exact where the result is exact: `Exp`, `Log`, `Log10`, `Log2`,
   `Sin`, `Cos`, `Tan`, `Asin`, `Acos`, `Atan`, `Atan2`, `Sinh`, `Cosh`, `Tanh`, `Asinh`, `Acosh`,
-  `Atanh`; the constants `Pi(digits)` and `E(digits)`.
-- **Conversions and text:** from every integer type and FullInt; `FromDouble` (the shortest decimal
-  that converts back) and `FromDoubleExact`; `static_cast<double>` / `<float>` (correctly rounded) and to the integer types; `Parse` / `TryParse` / `ToString` in the
-  invariant form (`"1.50"`, `"1.5E+20"`); a compact binary form (`ToBytes` / `FromBytes`). The .NET
-  library adds `decimal`'s format strings and cultures.
-- No NaN, no infinities, no negative zero; division by zero throws `std::domain_error`.
+  `Atanh`, and the constants `Pi(digits)` and `E(digits)`. Without `digits` they give 19 digits.
+  `Log(x, 50)` is the logarithm to base 50; for 50 digits write `Log(x, 50, RoundingMode::HalfEven)`.
+- **Conversions and text.** From every integer type and FullInt; `FromDouble` (the shortest decimal
+  that converts back) and `FromDoubleExact`; `static_cast<double>` / `<float>` (correctly rounded) and
+  to the integer types. `Parse`, `TryParse` and `ToString` use the invariant form (`"1.50"`,
+  `"1.5E+20"`), and `ToBytes` / `FromBytes` a compact binary form. The .NET library adds `decimal`'s
+  format strings and cultures.
+- **Errors.** There are no NaN, no infinities and no negative zero. Division by zero throws
+  `std::domain_error`; bad text `std::invalid_argument`; a bad argument (such as `digits` < 1)
+  `std::out_of_range`; a scale beyond ±(2³⁰ − 64) or an operation that would need more than about
+  10⁹ digits `std::overflow_error`, at once and before allocating.
+
+## How it works
+
+- **The value** is mantissa × 10^−scale: a FullInt mantissa (up to 8 words inside the object, with no
+  heap allocation) and an `int32_t` scale.
+- **The arithmetic is FullInt's.** `+ −` align the scales by a power of ten, `×` multiplies the
+  mantissas and adds the scales, and division and rounding use FullInt's rounded division and its
+  powers-of-ten primitives (`DivideByPow10`, `MultiplyByPow10`, `GetDecimalDigitCount()`). So products,
+  quotients and functions run at the speed of FullInt's binary kernels.
+- **A binary mantissa has a price.** Cutting digits (`Round` of a long value) and printing a long
+  value divide by a power of ten, where a decimal-word library such as libmpdec just drops words.
+- **The functions** are computed in binary fixed point on FullInt (series by binary and rectangular
+  splitting, the AGM for logarithms) with a proven error bound, then rounded to decimal digits. When
+  the bound straddles a rounding boundary, the computation is repeated with more bits (Ziv's
+  strategy), so the result is always correctly rounded.
 
 ## Speed
 
-How many times as fast as the rival (the rival's time / FullDecimal's; above 1 FullDecimal is
-faster). MSVC, one core of an AMD Ryzen 7 7730U, 2026-12-28, against libmpdec 4.0.1 and MPFR 4.2.2:
+The cell is how many times as fast FullDecimal is: the rival's time divided by FullDecimal's, so
+above 1 FullDecimal is faster and below 1 it is slower (0.5 = twice as slow). MSVC, one run on one
+core of an AMD Ryzen 7 7730U with 13-17% background load, 2026-12-28; libmpdec 4.0.1, MPFR 4.2.2.
+Single cells vary by 10-15%, and MPFR's time does not include converting its binary result to
+decimal.
 
 | | 19 digits | 100 | 1000 | 10,000 |
 |---|---|---|---|---|
@@ -76,42 +122,31 @@ faster). MSVC, one core of an AMD Ryzen 7 7730U, 2026-12-28, against libmpdec 4.
 | `exp`, `sin` against MPFR | 0.65-0.96 | 0.87-1.1 | 1.1 | 1.2-1.7 |
 | `sqrt`, `div` against MPFR | 0.27-0.35 | 0.31-0.48 | 0.56-0.65 | 0.72-0.75 |
 
-Behind libmpdec: `ToString` of long values (0.28-0.66 from 1000 digits) and `Round` of a long value
-(libmpdec drops digits; a binary mantissa divides by 10^k). Every result was compared with libmpdec's
-and MPFR's before timing: the same digits. All tables:
+Behind libmpdec: `ToString` of long values (level to 0.8 up to 300 digits, 0.28-0.66 from 1000) and
+`Round` of a long value (libmpdec drops digits; a binary mantissa divides by 10^k). Every result was
+compared with libmpdec's and MPFR's before timing, and the digits were the same. All tables:
 [docs/benchmarks/2026-12-28-fulldecimal-preview1.md](../../docs/benchmarks/2026-12-28-fulldecimal-preview1.md).
-
-## How it works
-
-- **The value** is mantissa × 10^−scale, the mantissa a binary integer. It is a FullInt (up to 8 words
-  inside the object, no heap allocation) and an `int32_t` scale.
-- **Arithmetic** is FullInt's: `+ −` align the scales by a power of ten, `×` multiplies the mantissas
-  and adds the scales, division and rounding use FullInt's rounded division and its powers-of-ten
-  primitives (`DivideByPow10`, `MultiplyByPow10`, `GetDecimalDigitCount()`). So products, quotients
-  and the functions run at the speed of FullInt's binary kernels.
-- **The price of a binary mantissa:** cutting digits (`Round` of a long value) and printing a long
-  value divide by a power of ten, where a decimal-word library such as libmpdec just drops words.
-- **Functions** are computed in binary fixed point on FullInt (series by binary and rectangular
-  splitting, the AGM for logarithms), with a proven error bound, then rounded to decimal digits; when
-  the bound straddles a rounding boundary the computation is repeated with more bits (Ziv's strategy),
-  so the result is always correctly rounded.
 
 ## Installing
 
-FullDecimal needs FullInt; every way below brings it or finds it. C++20, CMake 3.21+.
+FullDecimal needs FullInt, and every way below brings it or finds it. C++20, CMake 3.21+.
 
-| Platform | Compilers |
-|---|---|
-| Windows x64, x86 | MSVC |
-| Linux x64, ARM64 | GCC, Clang |
-| macOS, Apple Silicon | Apple Clang |
+| Platform | Compilers | Archives |
+|---|---|---|
+| Windows x64, x86 | MSVC | yes |
+| Linux x64, ARM64 | GCC, Clang | yes |
+| macOS, Apple Silicon | Apple Clang | yes |
+| Linux ARMv7 | GCC, Clang | vcpkg and sources |
 
 ### Ready-built: the release archives
 
 Every FullDecimal release on [GitHub Releases](https://github.com/denis-king/FullNumerics/releases)
-carries `FullDecimal-cpp-<version>-<platform>` (`windows-x64`, `windows-x86`, `linux-x64`,
-`linux-arm64`, `macos-arm64`): headers, the Release and Debug libraries, the `find_package` files.
-Unpack it next to FullInt's archive of the same platform (FullInt's release) and point CMake at both:
+carries `FullDecimal-cpp-<version>-<platform>`: a `.zip` for `windows-x64` and `windows-x86`, a
+`.tar.gz` for `linux-x64`, `linux-arm64` and `macos-arm64`. Each holds the headers, the Release and
+Debug libraries and the `find_package` files. FullInt has its own archive: take FullInt
+1.0.0-preview.3 for the same platform from
+[its release](https://github.com/denis-king/FullNumerics/releases/tag/v1.0.0-preview.3), unpack
+both, and point CMake at both folders:
 
 ```sh
 cmake -S . -B build -DCMAKE_PREFIX_PATH="/path/to/FullInt-cpp-1.0.0-preview.3-linux-x64;/path/to/FullDecimal-cpp-0.1.0-preview.1-linux-x64"
@@ -119,15 +154,39 @@ cmake -S . -B build -DCMAKE_PREFIX_PATH="/path/to/FullInt-cpp-1.0.0-preview.3-li
 
 ### vcpkg
 
-The port `fulldecimal` lives in this repository's vcpkg registry, next to `fullint`, which it
-depends on. Name both in the registry entry of `vcpkg-configuration.json` (the full file, the
-baselines: [docs/CPP_INSTALL.md](../../docs/CPP_INSTALL.md#vcpkg)):
+The port `fulldecimal` lives in this repository's vcpkg registry (the branch `vcpkg-registry`) next
+to `fullint`, which it depends on. In a manifest-mode project, `vcpkg.json` names it:
 
 ```json
-"packages": [ "fullint", "fulldecimal" ]
+{ "dependencies": [ "fulldecimal" ] }
 ```
 
-and `"dependencies": [ "fulldecimal" ]` in `vcpkg.json`; then `find_package(FullDecimal CONFIG REQUIRED)`.
+and `vcpkg-configuration.json`, next to it, names the registry:
+
+```json
+{
+  "default-registry": {
+    "kind": "git",
+    "repository": "https://github.com/microsoft/vcpkg",
+    "baseline": "<the commit of your vcpkg clone>"
+  },
+  "registries": [
+    {
+      "kind": "git",
+      "repository": "https://github.com/denis-king/FullNumerics",
+      "reference": "vcpkg-registry",
+      "baseline": "<the newest commit of the branch vcpkg-registry>",
+      "packages": [ "fullint", "fulldecimal" ]
+    }
+  ]
+}
+```
+
+The two baselines are full 40-character commit hashes: `git -C <vcpkg> rev-parse HEAD` for your vcpkg,
+and `git ls-remote https://github.com/denis-king/FullNumerics vcpkg-registry` for this registry.
+`vcpkg x-update-baseline` moves both forward later. Then, with the vcpkg toolchain
+(`-DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake`), `find_package(FullDecimal CONFIG
+REQUIRED)` as above. More on the registry and the triplets: [docs/CPP_INSTALL.md](../../docs/CPP_INSTALL.md#vcpkg).
 
 ### From the sources
 
@@ -142,9 +201,10 @@ FetchContent_MakeAvailable(FullDecimal)
 target_link_libraries(app PRIVATE FullDecimal::FullDecimal)
 ```
 
-or `add_subdirectory(<the repository>/FullDecimal/FullDecimal.Cpp)`: both build FullInt from the same
-checkout. To build against an installed FullInt instead: `-DFULLDECIMAL_FIND_FULLINT=ON` (then
-`cmake --install` installs FullDecimal with its `find_package` files).
+`add_subdirectory(<the repository>/FullDecimal/FullDecimal.Cpp)` works the same way. Both build FullInt
+from the same checkout (NASM for x64 / x86 comes with the repository on Windows; `apt install nasm`
+on Linux x64). To build against an installed FullInt instead, set `-DFULLDECIMAL_FIND_FULLINT=ON`;
+`cmake --install` then installs FullDecimal with its `find_package` files.
 
 | Option | Default | Effect |
 |---|---|---|
@@ -155,6 +215,11 @@ checkout. To build against an installed FullInt instead: `-DFULLDECIMAL_FIND_FUL
 
 ## Correctness
 
-The tests read the same golden vectors as C# (from Python's `decimal` and `gmpy2`, every rounding
-mode; [../vectors](../vectors)): 763,503 checks on Windows, Linux and macOS in CI. The functions are
-also checked on tens of thousands of random arguments against MPFR with extra bits.
+The tests read the same golden vectors as C# (from Python's `decimal` and `gmpy2`, in every rounding
+mode; [../vectors](../vectors)) and check the core cases: 763,503 checks, run in CI on Linux and before
+every release. Each release archive is built and checked by a consumer program on its platform. The
+functions are also checked on tens of thousands of random arguments against MPFR with extra bits.
+
+## License
+
+MIT, Copyright (c) 2026 Denys Omelianenko.

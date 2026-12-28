@@ -161,6 +161,21 @@ round to D digits; x = 1.2345678901234567890123, 0.7 for `sin` and `atan`, `pow(
 | tostr | 68.8 ns | 155 ns | 235 ns | 612 ns | 2.83 µs | 65.64 µs |
 | parse | 44.4 ns | 142 ns | 193 ns | 419 ns | 1.57 µs | 38.69 µs |
 
+## Precision of ExtendedNumerics.BigDecimal's functions
+
+The READMEs say that ExtendedNumerics' functions are not correctly rounded. The check (2026-12-28,
+ExtendedNumerics.BigDecimal 3004.0.1.330, .NET 8):
+
+```csharp
+BigDecimal.Precision = 40;
+BigDecimal.Arctan(BigDecimal.Parse("0.7"));   // 0.610725964389208616543758876723231910…, 165 digits
+FullDecimal.Atan(FullDecimal.Parse("0.7"), 60);   // 0.610725964389208616543758876490236093818503066128827615842868
+```
+
+The two agree to 27 digits after the point (`0.610725964389208616543758876`); BigDecimal's digits
+from the 28th on are wrong, although 40 were asked for, and it returns 165 digits. FullDecimal's
+digits match MPFR's.
+
 ## Notes
 
 - The laptop was not idle; a single cell moves by 10-15% between runs. The .NET ratios come from one
