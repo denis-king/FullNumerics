@@ -48,19 +48,32 @@ FullDecimal third = FullDecimal.Divide(1, 3, 50, RoundingMode.Down);   // 50 dig
 
 ## Speed
 
-Values whose mantissa fits 96 bits live inside the struct, without allocation: `+ − ×` run on par
-with `decimal`, division and chains like `a / b * c` faster. Longer values use FullInt's assembly
-kernels and sub-quadratic algorithms.
+Values whose mantissa fits 96 bits live inside the struct, without allocation: on .NET 8 `+ − ×`,
+`ToString()` and `Parse` run level with `decimal`, division 1.3× faster. Longer values use FullInt's
+assembly kernels and sub-quadratic algorithms.
 
-In C++ against libmpdec (the engine of Python's `decimal`): division 2-24×, roots 10-360×, `Exp`,
-`Log` and `Pow` 2.6-1350× faster from 19 to 10,000 digits; results equal digit for digit.
+How many times as fast as the rival (the rival's time / FullDecimal's; above 1 FullDecimal is faster),
+C++, one core of an AMD Ryzen 7 7730U, 2026-12-28:
+
+| | 100 digits | 1000 digits | 10,000 digits |
+|---|---|---|---|
+| `×` against libmpdec (Python's `decimal`) | 5.9× | 13× | 25× |
+| division against libmpdec | 1.6× | 7.3× | 31× |
+| `Exp`, `Log`, `Pow` against libmpdec | 10-46× | 250-700× | 1200-3000× |
+| `Log`, `Log10`, `Pow`, `Atan` against MPFR | 1.7-3.9× | 1.35-3.5× | 0.76-1.5× |
+| `Exp`, `Sin` against MPFR | 0.87-1.1× | 1.1× | 1.2-1.7× |
+
+Results equal digit for digit. Behind: `Sqrt` and division against MPFR (0.3-0.75: the decimal
+scaling), `Sin` against MPFR below 1000 digits (0.65-0.87), and against libmpdec `ToString` of long
+values (0.3-0.7) and `Round` of a long value (libmpdec drops digits; a binary mantissa divides).
+All tables, .NET included: [docs/benchmarks/2026-12-28-fulldecimal-preview1.md](https://github.com/denis-king/FullNumerics/blob/master/docs/benchmarks/2026-12-28-fulldecimal-preview1.md).
 
 ## Compared with ExtendedNumerics.BigDecimal
 
 Checked against ExtendedNumerics.BigDecimal 3004.0.1.330 on .NET 8:
 
-- **Speed:** at 76 to 4864 digits FullDecimal's `+` is 5-1100×, `×` 11-84× and the division
-  90-10,000× faster (FullInt's kernels; BigDecimal computes on `BigInteger`).
+- **Speed:** at 76 to 4864 digits FullDecimal's `+` is 6-1300×, `×` 10-88× and the division
+  75-13,000× faster (FullInt's kernels; BigDecimal computes on `BigInteger`).
 - **Precision per call, not per process:** `Divide(a, b, digits)` instead of the static
   `BigDecimal.Precision`, so two libraries in one process do not change each other's results.
 - **Correctly rounded functions, exactly the digits asked for:** with `BigDecimal.Precision = 40`,

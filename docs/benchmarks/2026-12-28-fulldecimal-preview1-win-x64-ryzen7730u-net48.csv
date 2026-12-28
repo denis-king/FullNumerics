@@ -1,0 +1,69 @@
+op,fulldecimal_ns,fulldecimal_bytes,decimal_ns,decimal_bytes,extnum_ns,extnum_bytes
+"money a + b",23.3,0,14.7,0,,
+"money a * b",20.7,0,13.3,0,,
+"money a / b",57.4,0,124.5,0,,
+"money a / b * c",273.4,0,270.0,0,,
+"money a < c",31.5,0,13.5,0,,
+"money 2.50 == 2.5000",30.7,0,13.5,0,,
+"money Compare(p, c)",26.6,0,19.5,0,,
+"money Round(p, 2)",31.5,0,40.8,0,,
+"money ToString()",77.0,0,80.0,0,,
+"money ToString(""N2"")",160.9,0,110.8,0,,
+"money ToString(""F2"")",117.4,0,90.7,0,,
+"money Parse",137.3,0,264.6,0,,
+"money GetHashCode",8.1,0,5.4,0,,
+"76 digits a + b",144.9,0,,,475.1,0
+"76 digits a + b (scales apart)",195.0,0,,,629.8,0
+"76 digits a * b",167.5,0,,,869.3,0
+"76 digits Divide(a, b, 76)",571.4,0,,,36190.0,0
+"76 digits Round(a, 2)",363.6,0,,,,
+"76 digits ToString()",300.0,0,,,1070.0,0
+"76 digits Parse",1150.0,0,,,,
+"304 digits a + b",151.9,0,,,2190.0,0
+"304 digits a + b (scales apart)",236.9,0,,,2330.0,0
+"304 digits a * b",284.7,0,,,8010.0,0
+"304 digits Divide(a, b, 304)",981.7,0,,,381600.0,0
+"304 digits Round(a, 2)",441.5,0,,,,
+"304 digits ToString()",1090.0,0,,,3520.0,0
+"304 digits Parse",4080.0,0,,,,
+"1216 digits a + b",169.1,0,,,25210.0,0
+"1216 digits a + b (scales apart)",315.7,0,,,25730.0,0
+"1216 digits a * b",1860.0,0,,,112290.0,0
+"1216 digits Divide(a, b, 1216)",3390.0,0,,,11170000.0,0
+"1216 digits Round(a, 2)",977.1,0,,,,
+"1216 digits ToString()",6160.0,0,,,30190.0,0
+"1216 digits Parse",17470.0,0,,,,
+"4864 digits a + b",364.7,0,,,356450.0,0
+"4864 digits a + b (scales apart)",770.2,0,,,354300.0,0
+"4864 digits a * b",15920.0,0,,,1650000.0,0
+"4864 digits Divide(a, b, 4864)",34290.0,0,,,559910000.0,0
+"4864 digits Round(a, 2)",6920.0,0,,,,
+"4864 digits ToString()",33200.0,0,,,378150.0,0
+"4864 digits Parse",81470.0,0,,,,
+"19-digit Sqrt(x)",397.3,0,,,,
+"19-digit Exp(x)",5320.0,0,,,,
+"19-digit Log(x)",6040.0,0,,,,
+"19-digit Log10(x)",6750.0,0,,,,
+"19-digit Pow(x, 2.5)",11100.0,0,,,,
+"19-digit Sin(0.7)",7000.0,0,,,,
+"19-digit Atan(0.7)",8580.0,0,,,,
+"19-digit Sinh(0.7)",6540.0,0,,,,
+"19-digit Pi",631.2,0,,,,
+"100-digit Sqrt(x)",1980.0,0,,,,
+"100-digit Exp(x)",8830.0,0,,,,
+"100-digit Log(x)",9200.0,0,,,,
+"100-digit Log10(x)",9790.0,0,,,,
+"100-digit Pow(x, 2.5)",17840.0,0,,,,
+"100-digit Sin(0.7)",10690.0,0,,,,
+"100-digit Atan(0.7)",20050.0,0,,,,
+"100-digit Sinh(0.7)",10190.0,0,,,,
+"100-digit Pi",932.9,0,,,,
+"1000-digit Sqrt(x)",5100.0,0,,,,
+"1000-digit Exp(x)",72720.0,0,,,,
+"1000-digit Log(x)",38990.0,0,,,,
+"1000-digit Log10(x)",41960.0,0,,,,
+"1000-digit Pow(x, 2.5)",109050.0,0,,,,
+"1000-digit Sin(0.7)",67080.0,0,,,,
+"1000-digit Atan(0.7)",144600.0,0,,,,
+"1000-digit Sinh(0.7)",75200.0,0,,,,
+"1000-digit Pi",2950.0,0,,,,
