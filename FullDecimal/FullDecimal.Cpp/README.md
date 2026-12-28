@@ -7,7 +7,8 @@ mirror of the [.NET library](../README.md), with the same rules and the same dig
 
 > **Status: first preview, `0.1.0-preview.1`.** The API may still change before 1.0.
 > [What changed](../CHANGELOG.md), [every operation](../../docs/FULLDECIMAL_OPERATIONS.md) (the C#
-> reference; C++ has the same names), [the design](../../docs/FULLDECIMAL_DESIGN.md).
+> reference; C++ has the same names), [the design](../../docs/FULLDECIMAL_DESIGN.md). To install it
+> (archives, vcpkg, FetchContent), see [Installing](#installing).
 
 ```cpp
 #include <fullnumerics/FullDecimal.h>
@@ -44,16 +45,17 @@ a thousand digits, every digit correct), and porting code from Python's `decimal
 | | Digits | Functions | `1.50` kept | License |
 |---|---|---|---|---|
 | **FullDecimal** | any (scale up to ±10⁹) | `sqrt`, `exp`, `log`, `pow`, trigonometry, correctly rounded in 7 modes | yes, and `1.50 == 1.5` | MIT |
-| libmpdec (Python's `decimal`) | any | `sqrt`, `exp`, `ln`, `log10`, `pow`; no trigonometry | yes | BSD |
+| libmpdec (Python's `decimal`) | any | `sqrt`, `exp`, `ln`, `log10`, `pow`, correctly rounded with half-even only; no trigonometry | yes | BSD |
 | MPFR | any, binary | all, correctly rounded | (binary) | LGPL |
-| Boost.Multiprecision `cpp_dec_float` | fixed at compile time | yes, not documented as correctly rounded | no | Boost |
+| Boost.Multiprecision `cpp_dec_float` | fixed at compile time | yes; rounding not guaranteed (documented) | no | Boost |
 | Intel Decimal Floating-Point Math Library | 7, 16 or 34 (IEEE 754 decimal) | yes, at those precisions | yes | BSD |
 
 - **Against libmpdec** (measured): the same results, digit for digit. FullDecimal is up to 25× faster
   in multiplication and up to 31× in division; `exp`, `ln` and `pow` are 6-21× faster at 19 digits and
   hundreds to thousands of times faster at 1000-10,000 digits. The functions are correctly rounded in
-  all seven rounding modes, and there is trigonometry. libmpdec is faster in `ToString` of long values
-  and in `Round` of a long value.
+  all seven rounding modes (libmpdec's only with half-even), and there is trigonometry. libmpdec is
+  faster in `ToString` of long values and in `Round` of a long value (hundreds of times when only a few
+  digits stay; about 120 ns at any length with the next FullInt).
 - **Against MPFR** (measured): the results are decimal, with no conversion. FullDecimal is level or
   faster in `exp`, `ln`, `log10`, `pow` and `atan` at most sizes, and behind in `sqrt` and division
   (0.27-0.75) and in `sin` below 1000 digits (0.65-0.87). It is MIT-licensed, so a static link into a
@@ -70,7 +72,8 @@ Everything is in `<fullnumerics/FullDecimal.h>`, under the C# names (free functi
 static methods):
 - **Arithmetic.** `+ − ×` are exact. `/` gives 19 significant digits, or more when the quotient has
   more integer digits; `Divide(a, b, digits, mode)` gives the digits you choose. `Add`, `Subtract` and
-  `Multiply(a, b, digits, mode)` round; `%`, `Remainder` and `DivRem` give the integer quotient.
+  `Multiply(a, b, digits, mode)` round. `%` and `Remainder` give the remainder of the integer quotient,
+  `DivRem` both. The in-place `Add(r, a, b)`, `Subtract` and `Multiply` reuse the result's storage.
 - **Rounding.** `RoundingMode::HalfEven` (the default), `HalfUp`, `HalfDown`, `Down`, `Up`, `Floor`
   and `Ceiling`; `Round(x, decimals, mode)`, `Truncate`, `Floor`, `Ceiling`, `RoundToPrecision`
   (significant digits).
@@ -86,8 +89,8 @@ static methods):
   `"1.5E+20"`), and `ToBytes` / `FromBytes` a compact binary form. The .NET library adds `decimal`'s
   format strings and cultures.
 - **Errors.** There are no NaN, no infinities and no negative zero. Division by zero throws
-  `std::domain_error`; bad text `std::invalid_argument`; a bad argument (such as `digits` < 1)
-  `std::out_of_range`; a scale beyond ±(2³⁰ − 64) or an operation that would need more than about
+  `std::domain_error`; bad text `std::invalid_argument`; an argument outside the domain (`Log(0)`,
+  `Asin(2)`, an even root of a negative value) or `digits` < 1 `std::out_of_range`; a scale beyond ±(2³⁰ − 64) or an operation that would need more than about
   10⁹ digits `std::overflow_error`, at once and before allocating.
 
 ## How it works
@@ -122,8 +125,10 @@ decimal.
 | `exp`, `sin` against MPFR | 0.65-0.96 | 0.87-1.1 | 1.1 | 1.2-1.7 |
 | `sqrt`, `div` against MPFR | 0.27-0.35 | 0.31-0.48 | 0.56-0.65 | 0.72-0.75 |
 
-Behind libmpdec: `ToString` of long values (level to 0.8 up to 300 digits, 0.28-0.66 from 1000) and
-`Round` of a long value (libmpdec drops digits; a binary mantissa divides by 10^k). Every result was
+Behind libmpdec: `ToString` of long values (level to 0.8 up to 300 digits, 0.28-0.66 from 1000),
+`Parse` at 10,000 digits (0.79) and `Round` of a long value (0.002-0.45 at 4 to 10,000 words with
+FullInt 1.0.0-preview.3: libmpdec drops digits, a binary mantissa divides by 10^k; when few digits
+stay, FullInt's next preview takes about 120 ns at any length instead of up to 16 µs). Every result was
 compared with libmpdec's and MPFR's before timing, and the digits were the same. All tables:
 [docs/benchmarks/2026-12-28-fulldecimal-preview1.md](../../docs/benchmarks/2026-12-28-fulldecimal-preview1.md).
 
@@ -131,25 +136,27 @@ compared with libmpdec's and MPFR's before timing, and the digits were the same.
 
 FullDecimal needs FullInt, and every way below brings it or finds it. C++20, CMake 3.21+.
 
-| Platform | Compilers | Archives |
+| Platform | Compilers | Archives (built with) |
 |---|---|---|
-| Windows x64, x86 | MSVC | yes |
-| Linux x64, ARM64 | GCC, Clang | yes |
-| macOS, Apple Silicon | Apple Clang | yes |
+| Windows x64, x86 | MSVC | yes (Visual Studio 2022, `/MD`) |
+| Linux x64, ARM64 | GCC, Clang | yes (GCC 11, Ubuntu 22.04) |
+| macOS, Apple Silicon | Apple Clang | yes (macOS 11.0 and later) |
 | Linux ARMv7 | GCC, Clang | vcpkg and sources |
 
 ### Ready-built: the release archives
 
 Every FullDecimal release on [GitHub Releases](https://github.com/denis-king/FullNumerics/releases)
 carries `FullDecimal-cpp-<version>-<platform>`: a `.zip` for `windows-x64` and `windows-x86`, a
-`.tar.gz` for `linux-x64`, `linux-arm64` and `macos-arm64`. Each holds the headers, the Release and
-Debug libraries and the `find_package` files. FullInt has its own archive: take FullInt
+`.tar.gz` for `linux-x64`, `linux-arm64` and `macos-arm64`. Each holds the headers, the static Release and
+Debug libraries and the `find_package` files; `FullDecimal-cpp-<version>-SHA256SUMS.txt` lists their
+checksums. FullInt has its own archive: take FullInt
 1.0.0-preview.3 for the same platform from
 [its release](https://github.com/denis-king/FullNumerics/releases/tag/v1.0.0-preview.3), unpack
 both, and point CMake at both folders:
 
 ```sh
 cmake -S . -B build -DCMAKE_PREFIX_PATH="/path/to/FullInt-cpp-1.0.0-preview.3-linux-x64;/path/to/FullDecimal-cpp-0.1.0-preview.1-linux-x64"
+cmake -S . -B build -DCMAKE_PREFIX_PATH="C:/libs/FullInt-cpp-1.0.0-preview.3-windows-x64;C:/libs/FullDecimal-cpp-0.1.0-preview.1-windows-x64"
 ```
 
 ### vcpkg
@@ -184,7 +191,8 @@ and `vcpkg-configuration.json`, next to it, names the registry:
 
 The two baselines are full 40-character commit hashes: `git -C <vcpkg> rev-parse HEAD` for your vcpkg,
 and `git ls-remote https://github.com/denis-king/FullNumerics vcpkg-registry` for this registry.
-`vcpkg x-update-baseline` moves both forward later. Then, with the vcpkg toolchain
+`vcpkg x-update-baseline` moves both forward later. On Linux x64 install NASM first (`apt install
+nasm`); on Windows vcpkg brings it. Then, with the vcpkg toolchain
 (`-DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake`), `find_package(FullDecimal CONFIG
 REQUIRED)` as above. More on the registry and the triplets: [docs/CPP_INSTALL.md](../../docs/CPP_INSTALL.md#vcpkg).
 
@@ -216,8 +224,9 @@ on Linux x64). To build against an installed FullInt instead, set `-DFULLDECIMAL
 ## Correctness
 
 The tests read the same golden vectors as C# (from Python's `decimal` and `gmpy2`, in every rounding
-mode; [../vectors](../vectors)) and check the core cases: 763,503 checks, run in CI on Linux and before
-every release. Each release archive is built and checked by a consumer program on its platform. The
+mode; [../vectors](../vectors)) and check the core cases: 763,503 checks, run in CI with GCC and Clang on
+Linux and MSVC x64 / x86 on Windows, and before every release. On ARM64 and macOS each release archive
+is built and checked by a consumer program. The
 functions are also checked on tens of thousands of random arguments against MPFR with extra bits.
 
 ## License

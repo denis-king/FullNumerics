@@ -80,8 +80,8 @@ form only; `decimal`'s format strings and cultures are .NET's. More: [FullDecima
 | **FullDecimal** | any (scale up to ±10⁹) | `Sqrt`, `Exp`, `Log`, `Pow`, trigonometry, correctly rounded in 7 modes | per call | yes, and `1.50 == 1.5` | MIT |
 | `System.Decimal` | 28-29 | none | fixed | yes | built in |
 | `System.Data.SqlTypes.SqlDecimal` | 38 | `Power` only, through `double` | fixed per value | yes | built in |
-| ExtendedNumerics.BigDecimal | any | not correctly rounded (measured) | one static setting per process | no (`1.5`) | MIT |
-| libmpdec (Python's `decimal`) | any | `Sqrt`, `Exp`, `Ln`, `Log10`, `Pow`; no trigonometry | per context | yes | BSD, C |
+| ExtendedNumerics.BigDecimal | any | a wide set, trigonometry included; not correctly rounded (measured) | one static setting per process | no by default (a static switch) | MIT |
+| libmpdec (Python's `decimal`) | any | `Sqrt`, `Exp`, `Ln`, `Log10`, `Pow`, correctly rounded with half-even only; no trigonometry | per context | yes | BSD, C |
 | MPFR | any, binary | all, correctly rounded | per value | (binary) | LGPL, C |
 | Java `BigDecimal` | any | `sqrt` and the integer `pow` | per call (`MathContext`) | yes, but `1.50` ≠ `1.5` in `equals` | JVM |
 
@@ -95,45 +95,72 @@ form only; `decimal`'s format strings and cultures are .NET's. More: [FullDecima
   with `Precision = 40` its `Arctan(0.7)` returns 165 digits, right to 27. FullDecimal is 6-1300×
   faster in `+`, 10-88× in `×` and 75-13,000× in division at 76 to 4864 digits.
 - **Against libmpdec** (measured; the C engine of Python's `decimal`): the results are the same,
-  digit for digit. On long values multiplication is up to 50× faster (.NET, 4864 digits; C++ 25× at
-  10,000) and division up to 31×; the functions are 2.5-21× faster at 19 digits and hundreds to
-  thousands of times faster at 1000-10,000 digits. libmpdec is faster in `ToString` of long values
-  and in `Round` of a long value.
+  digit for digit, and FullDecimal's functions are correctly rounded in all seven modes (libmpdec's
+  only with half-even). On long values multiplication is up to 50× faster (.NET, 4864 digits; C++ 25×
+  at 10,000) and division up to 31×; the functions are 2.5-21× faster at 19 digits and hundreds to
+  thousands of times faster at 1000-10,000 digits. libmpdec is faster in `ToString` of long values and
+  in `Round` of a long value (up to 20×).
 - **Against MPFR** (measured; binary, the speed reference for correctly rounded functions):
   FullDecimal is level or faster in `Exp`, `Log`, `Log10`, `Pow` and `Atan` at most sizes, with
   decimal results. It is behind in `Sqrt` and division (0.27-0.75) and in `Sin` below 1000 digits
   (0.65-0.87).
 - SqlDecimal and Java's `BigDecimal` were not measured; the table gives what their documentation
-  states. For C++ (libmpdec, MPFR, Boost's `cpp_dec_float`, Intel's decimal library) see
-  [FullDecimal.Cpp/README.md](FullDecimal.Cpp/README.md#why-use-it).
+  states. Other .NET packages, not measured either: PeterO.Numbers (`EDecimal`: `Exp`, `Log`, `Pow`,
+  `Sqrt`, no trigonometry; CC0) and Singulink.Numerics.BigDecimal (arithmetic only). For C++ (libmpdec, MPFR, Boost's
+  `cpp_dec_float`, Intel's decimal library) see [FullDecimal.Cpp/README.md](FullDecimal.Cpp/README.md#why-use-it).
 
 ## Speed
 
 The cell is how many times as fast FullDecimal is: the rival's time divided by FullDecimal's, so
-above 1 FullDecimal is faster and below 1 it is slower (0.5 = twice as slow). One run on one core of
-an AMD Ryzen 7 7730U, 2026-12-28, with 13-17% background load; single cells vary by 10-15%. MPFR's
-time does not include converting its binary result to decimal.
+above 1 FullDecimal is faster and below 1 it is slower (0.5 = twice as slow). One run on .NET 8.0.27,
+Windows x64, one core of an AMD Ryzen 7 7730U, 2026-12-28, with 13-17% background load; single cells
+vary by 10-15%. libmpdec 4.0.1, ExtendedNumerics.BigDecimal 3004.0.1.330.
+
+Values of up to 28 digits against `decimal`: `+ ×`, `ToString` and `Parse` 0.92-1.12 (level),
+division 1.32.
+
+| Long values | 76 digits | 304 | 1216 | 4864 |
+|---|---|---|---|---|
+| `a * b` against libmpdec | 1.2 | 5.8 | 13 | 50 |
+| `Divide(a, b, digits)` against libmpdec | 1.7 | 3.7 | 8.2 | 18 |
+| `ToString()` against libmpdec | 1.5 | 1.0 | 0.65 | 0.46 |
+| `Round(a, 2)` against libmpdec | 0.24 | 0.23 | 0.16 | 0.05 |
+| `a + b` against ExtendedNumerics | 7.2 | 33 | 278 | 1311 |
+| `a * b` against ExtendedNumerics | 10 | 35 | 57 | 88 |
+| `Divide(a, b, digits)` against ExtendedNumerics | 75 | 444 | 2842 | 13,440 |
+
+| Functions against libmpdec | 19 digits | 100 | 1000 |
+|---|---|---|---|
+| `Sqrt`, `Exp`, `Log`, `Log10`, `Pow` | 2.5-11 | 5.9-27 | 133-617 |
+
+Against MPFR (measured in C++, the same algorithms): level or faster in `Exp`, `Log`, `Log10`, `Pow`
+and `Atan` at most sizes; behind in `Sqrt` and division (0.27-0.75) and in `Sin` below 1000 digits
+(0.65-0.87).
+
+Where FullDecimal is behind:
+- against `decimal` on .NET 8: comparison, `Round` and the hash of short values (0.63-0.84, 1-5 ns),
+  and the chain `a / b * c` (0.77: the quotient carries more digits);
+- against `decimal` on .NET Framework 4.8: `+ ×` (0.63), the comparisons (0.43-0.73) and the
+  `"N2"` / `"F2"` formats (0.69-0.77); division (2.2×) and `Parse` (1.9×) are faster there;
+- against libmpdec: `+` at 304 digits and with different scales at 76 (0.53-0.75), `ToString` of long values
+  (0.46-0.65 from 1216 digits; C++ 0.28 at 10,000), `Parse` at 10,000 digits (C++ 0.79) and `Round`
+  of a long value (0.05-0.24 when half the digits go, hundreds of times slower when only a few stay:
+  libmpdec drops digits, while a binary mantissa divides by a power of ten; with the next FullInt the
+  few-digits case takes about 0.2 µs at any length).
+
+C++ (MSVC, the same machine and day; libmpdec 4.0.1, MPFR 4.2.2; MPFR's time does not include
+converting its binary result to decimal), read the same way:
 
 | | 19 digits | 100 | 1000 | 10,000 |
 |---|---|---|---|---|
-| `+ ×`, `ToString`, `Parse` against `decimal` (.NET 8) | 0.92-1.12 | | | |
-| division against `decimal` (.NET 8) | 1.32 | | | |
-| `×` against libmpdec (C++) | 1.0 | 5.9 | 13 | 25 |
-| division against libmpdec (C++) | 1.9 | 1.6 | 7.3 | 31 |
-| `Exp`, `Log`, `Pow` against libmpdec (C++) | 5.7-21 | 10-46 | 250-700 | 1200-3000 |
-| `Log`, `Log10`, `Pow`, `Atan` against MPFR (C++) | 0.82-1.8 | 1.7-3.9 | 1.35-3.5 | 0.76-1.5 |
-| `Exp`, `Sin` against MPFR (C++) | 0.65-0.96 | 0.87-1.1 | 1.1 | 1.2-1.7 |
+| `mul` against libmpdec | 1.0 | 5.9 | 13 | 25 |
+| `div` against libmpdec | 1.9 | 1.6 | 7.3 | 31 |
+| `exp`, `ln`, `pow` against libmpdec | 5.7-21 | 10-46 | 250-700 | 1200-3000 |
+| `ln`, `log10`, `pow`, `atan` against MPFR | 0.82-1.8 | 1.7-3.9 | 1.35-3.5 | 0.76-1.5 |
+| `exp`, `sin` against MPFR | 0.65-0.96 | 0.87-1.1 | 1.1 | 1.2-1.7 |
+| `sqrt`, `div` against MPFR | 0.27-0.35 | 0.31-0.48 | 0.56-0.65 | 0.72-0.75 |
 
-Where FullDecimal is behind:
-- against `decimal` on .NET 8: comparison, `Round` and the hash of short values (0.63-0.84, 1-5 ns);
-- against `decimal` on .NET Framework 4.8: `+ ×` (0.63), the comparisons (0.43-0.73) and the
-  `"N2"` / `"F2"` formats (0.69-0.77); division (2.2×) and `Parse` (1.9×) are faster there;
-- against libmpdec: `+` of long values with different scales at 76-304 digits (0.53-0.75),
-  `ToString` of long values (0.3-0.7) and `Round` of a long value (libmpdec drops digits, while a
-  binary mantissa divides by a power of ten);
-- against MPFR: `Sqrt` and division (0.27-0.75, the decimal scaling) and `Sin` below 1000 digits.
-
-The C++ rows run the same algorithms as .NET. All tables, .NET included:
+All tables:
 [docs/benchmarks/2026-12-28-fulldecimal-preview1.md](../docs/benchmarks/2026-12-28-fulldecimal-preview1.md).
 
 ## How it works
@@ -152,9 +179,11 @@ The C++ rows run the same algorithms as .NET. All tables, .NET included:
   the bound straddles a rounding boundary, the computation is repeated with more bits (Ziv's
   strategy), so the result is always correctly rounded.
 
-## What is in it
+## What is in it (C#)
 
-- **Exact `+ − ×`.** Nothing is rounded silently; `Add`, `Subtract` and `Multiply(a, b, digits,
+C++ has the same operations, without the format strings and cultures.
+
+- **Exact `+`, `-`, `*`.** Nothing is rounded silently; `Add`, `Subtract` and `Multiply(a, b, digits,
   mode)` round when you ask them to.
 - **Division** goes to 19 significant digits by default, or more when the quotient has more integer
   digits (it never rounds left of the point). `Divide(a, b, digits, mode)` gives the digits you choose,
@@ -164,7 +193,7 @@ The C++ rows run the same algorithms as .NET. All tables, .NET included:
   exact (`Sqrt(x * x) == x`). The integer power `Pow(x, n)` is exact for n ≥ 0.
 - **Functions.** `Exp`, `Log`, `Log10`, `Log2`, `Log(x, base)`, `Pow(x, y)`, the trigonometric,
   inverse and hyperbolic functions, `Pi(digits)` and `E(digits)` are correctly rounded in every mode,
-  and exact where the result is exact (`Pow(4, 0.5)` is `2`). Without `digits` they give 19 digits.
+  and exact where the result is exact (`Pow(4, 0.5m)` is `2`). Without `digits` they give 19 digits.
 - **Rounding and parts.** `Round`, `Truncate`, `Floor`, `Ceiling`, `RoundToPrecision` (significant
   digits), `%` and `DivRem` (the integer quotient).
 - **Conversions** from and to every integer type, FullInt, `decimal`, `double` and `float`, correctly
@@ -188,17 +217,32 @@ Every operation: [docs/FULLDECIMAL_OPERATIONS.md](../docs/FULLDECIMAL_OPERATIONS
 - `+ − ×` never round, so a long chain of multiplications grows: round in loops with
   `Multiply(a, b, digits, mode)`.
 - `Round(x, decimals)` gives exactly `decimals` digits after the point and appends zeros
-  (`Round(1.5, 2)` is `1.50`).
+  (`Round(1.5m, 2)` is `1.50`).
 - `decimal` literals convert implicitly (`FullDecimal p = 19.99m;`); `double` needs a cast, because it
-  is binary. So write `Pow(x, 2.5m)`, not `Pow(x, 2.5)`.
+  is binary, so `Pow(x, 2.5)` does not compile: write `Pow(x, 2.5m)`.
 - **A trap:** `Log(x, 50)` is the logarithm to base 50. For 50 digits write
   `Log(x, 50, RoundingMode.HalfEven)`.
 - `default(FullDecimal)` is zero. The type is an immutable struct, safe to share between threads,
   and there is no global precision setting to change.
-- The limits: the scale goes up to ±(2³⁰ − 64), and an operation that would need more than about
-  10⁹ digits throws `OverflowException` at once, before it allocates.
+- The limits: the scale goes up to ±(2³⁰ − 64), the functions take up to 500,000,000 digits, and an
+  operation that would need more than about 10⁹ digits throws `OverflowException` at once, before it
+  allocates.
+- Errors: `DivideByZeroException` (also 0 to a negative power), `ArgumentOutOfRangeException`
+  (`digits` < 1, `Log` of a value ≤ 0, `Sqrt` of a negative value, a negative value to a fractional
+  power), `FormatException` from `Parse`, `OverflowException` for the limits.
 
-## Platforms
+## Correctness
+
+- **References.** Golden vectors from Python's `decimal` (libmpdec) and `gmpy2` (MPFR) cover every
+  operation and rounding mode; C# and C++ read the same files
+  ([vectors](vectors); generated by [tools](tools/README.md)).
+- **Functions.** They are correctly rounded in all seven modes, checked on tens of thousands of random
+  arguments against MPFR with extra bits; the exact cases (`Sqrt(x * x)`, `Pow(4, 0.5m)`) are exact.
+- **Text.** Every format and culture is checked against `decimal` within its range.
+- **Resources.** Inputs that would need astronomical work (`Exp(1E+100000000)`) answer at once or
+  throw `OverflowException` before allocating.
+
+## Platforms (.NET)
 
 FullDecimal itself is managed code; the arithmetic of long values runs in FullInt:
 
@@ -212,21 +256,11 @@ FullDecimal itself is managed code; the arithmetic of long values runs in FullIn
 
 If the native library cannot be loaded, the managed core takes over silently;
 `FULLINT_FORCE_MANAGED=1` forces it. The package has two builds: `net8.0` (with generic math) and
-`netstandard2.0` (.NET Framework 4.6.1+, Mono, Unity).
+`netstandard2.0` (.NET Framework 4.6.2+, Mono, Unity). Trimming and NativeAOT are not verified in
+this preview.
 
-A C++ version with the same rules and digits (release archives, a vcpkg port):
-[FullDecimal.Cpp/README.md](FullDecimal.Cpp/README.md).
-
-## Correctness
-
-- **References.** Golden vectors from Python's `decimal` (libmpdec) and `gmpy2` (MPFR) cover every
-  operation and rounding mode, in [vectors](vectors) ([tools](tools/README.md) makes them); C# and C++
-  read the same files.
-- **Functions.** They are correctly rounded in all seven modes, checked on tens of thousands of random
-  arguments against MPFR with extra bits; the exact cases (`Sqrt(x * x)`, `Pow(4, 0.5)`) are exact.
-- **Text.** Every format and culture is checked against `decimal` within its range.
-- **Resources.** Inputs that would need astronomic work (`Exp(1E+100000000)`) answer at once or throw
-  `OverflowException` before allocating.
+C++: Windows x64 / x86, Linux x64 / ARM64 / ARMv7 and macOS on Apple Silicon, all on native kernels
+([the table](FullDecimal.Cpp/README.md#installing)).
 
 ## Documents
 
