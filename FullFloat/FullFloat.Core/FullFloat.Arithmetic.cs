@@ -2,9 +2,11 @@ using System;
 
 namespace FullNumerics
 {
-    // The arithmetic of stage 1: the slow reference. Every operation forms the exact result as an
-    // integer × 2^e on FullInt's public operations (a quotient and a root with a sticky bit from the
-    // remainder) and rounds it once in FromExact. The special values follow IEEE 754.
+    // The arithmetic of stage 1. The special values follow IEEE 754. Operands of one or two words
+    // with a result of at most 128 bits go to the compact path (FullFloat.Compact.cs); everything
+    // else takes the slow reference: the exact result as an integer × 2^e on FullInt's public
+    // operations (a quotient and a root with a sticky bit from the remainder), rounded once in
+    // FromExact. The reference covers every case, so the compact path is tested against it.
     public readonly partial struct FullFloat
     {
         // ---- addition, subtraction ----
@@ -50,6 +52,7 @@ namespace FullNumerics
                 if (a.IsZeroValue && b.IsZeroValue) return MakeZero(ZeroSumSign(na, nb, mode), bits);
                 return a.IsZeroValue ? b.RoundTo(nb, bits, mode) : a.RoundTo(na, bits, mode);
             }
+            if (IsCompactCase(a, b, bits)) return AddCompact(na, a, nb, b, bits, mode);
             FullInt ia = a.Magnitude(out long ea), ib = b.Magnitude(out long eb);
             return SumExact(na, ia, ea, nb, ib, eb, bits, mode);
         }
@@ -109,6 +112,7 @@ namespace FullNumerics
                     return a.IsZeroValue || b.IsZeroValue ? MakeNaN(bits) : MakeInfinity(negative, bits);
                 return MakeZero(negative, bits);
             }
+            if (IsCompactCase(a, b, bits)) return MultiplyCompact(a, b, bits, mode);
             FullInt ia = a.Magnitude(out long ea), ib = b.Magnitude(out long eb);
             return FromExact(negative, ia * ib, ea + eb, false, bits, mode);
         }
@@ -140,6 +144,7 @@ namespace FullNumerics
                 if (b.IsZeroValue) return a.IsZeroValue ? MakeNaN(bits) : MakeInfinity(negative, bits);
                 return MakeZero(negative, bits);                       // 0 / finite
             }
+            if (IsCompactCase(a, b, bits)) return DivideCompact(a, b, bits, mode);
             FullInt ia = a.Magnitude(out long ea), ib = b.Magnitude(out long eb);
             // the quotient with at least bits + 2 bits; the remainder is the sticky bit
             long shift = Math.Max(0, bits + 2L + ib.GetBitLength() - ia.GetBitLength());

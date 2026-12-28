@@ -61,8 +61,19 @@ public class VectorTests
 
     private static string Short(string s) => s.Length <= 200 ? s : s.Substring(0, 200) + "...";
 
+    // every file twice: as the library runs it (the compact path where it applies), and with the
+    // reference path forced
     private static void Run(string name, int operands, Func<FullFloat[], int, RoundingMode, FullFloat> op)
     {
+        RunOnce(name, operands, op);
+        FullFloat.ForceReferencePath = true;
+        try { RunOnce(name + " (reference path)", operands, op); }
+        finally { FullFloat.ForceReferencePath = false; }
+    }
+
+    private static void RunOnce(string label, int operands, Func<FullFloat[], int, RoundingMode, FullFloat> op)
+    {
+        string name = label.Split(' ')[0];
         int checks = 0, failures = 0;
         var text = new StringBuilder();
         foreach (string line in File.ReadLines(Path.Combine(VectorsDir(), name + ".txt")))
@@ -88,9 +99,9 @@ public class VectorTests
             failures++;
             if (failures <= 15) text.AppendLine(Short(line)).AppendLine("    got " + Short(got));
         }
-        Console.WriteLine($"{name}: {checks} checks, {failures} failures");
+        Console.WriteLine($"{label}: {checks} checks, {failures} failures");
         Assert.IsTrue(checks > 1000, name + ": too few vectors");
-        if (failures > 0) Assert.Fail($"{name}: {failures} of {checks} failed\n{text}");
+        if (failures > 0) Assert.Fail($"{label}: {failures} of {checks} failed\n{text}");
     }
 
     [TestMethod] public void Add() => Run("add", 2, (x, bits, mode) => FullFloat.Add(x[0], x[1], bits, mode));
