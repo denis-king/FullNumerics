@@ -129,7 +129,8 @@ decimal.
 | `sqrt`, `div` against MPFR | 0.27-0.35 | 0.31-0.48 | 0.56-0.65 | 0.72-0.75 |
 
 MPFR on a GMP with assembly (Linux in Docker on the same laptop and core, GCC 13.3, Ubuntu's MPFR
-4.2.1 and GMP 6.3.0) is 10-25% faster at 19-300 digits; MPFR's time / FullDecimal's there:
+4.2.1 and GMP 6.3.0) is faster at 19-300 digits: the ratios below are 10-25% lower than on Windows
+for the functions and up to 37% for `sqrt` and 33% for division. MPFR's time / FullDecimal's there:
 
 | MPFR / FullDecimal, Linux | 19 | 50 | 100 | 300 | 1000 | 10000 |
 |---|---|---|---|---|---|---|

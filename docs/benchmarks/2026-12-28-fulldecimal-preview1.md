@@ -43,7 +43,8 @@ FullDecimal is faster** (bold), below 1 it is slower (0.5 = twice as slow, 0.05 
   (1.4-2.1×), level or behind at 19 and at 10,000 (0.76-1.05); `exp` level to 1.2×; `sin`
   0.65-0.87 up to 300 digits, faster from 1000 (1.1-1.7×); `sqrt` and division behind (0.27-0.75), the cost of the
   decimal scaling; `mul` level (0.94-1.22).
-  Against MPFR on a GMP with assembly (Linux, below) 10-25% less at 19-300 digits: `log10` and `atan`
+  Against MPFR on a GMP with assembly (Linux, below) 10-25% less at 19-300 digits (`sqrt` and
+  division up to 37% and 33%): `log10` and `atan`
   still faster everywhere, `ln` and `pow` from 50 to 1000 digits; at 19 digits MPFR ahead in `exp`,
   `ln` and `pow` (0.67-0.94).
 - **Against ExtendedNumerics.BigDecimal** (.NET 8): `+` 6-1300×, `×` 10-88×, division 75-13,000× faster.
@@ -187,8 +188,8 @@ Read as above: MPFR's time / FullDecimal's, above 1 FullDecimal is faster.
 | sin | 0.52 | 0.69 | 0.72 | 0.82 | **1.08** | **1.71** |
 | atan | **1.09** | **1.91** | **1.90** | **1.42** | **1.17** | **1.08** |
 
-Against this MPFR the picture is 10-25% less favourable at 19-300 digits and about the same at
-10,000. FullDecimal stays faster in `log10` (1.4-3.3) and `atan` (1.1-1.9) at every size and in
+Against this MPFR the ratios are 10-25% lower at 19-300 digits for the functions, up to 37% for
+`sqrt` and 33% for division, and about the same at 10,000. FullDecimal stays faster in `log10` (1.4-3.3) and `atan` (1.1-1.9) at every size and in
 `ln` and `pow` from 50 to 1000 digits (1.3-1.75), and is level in `exp` from 50 digits (0.88-1.16).
 At 19 digits MPFR is ahead in `exp` (0.75), `ln` (0.67) and `pow` (0.94); `sin` is behind up to 300
 digits (0.52-0.82), and `sqrt` and division are behind at every size (0.17-0.74). The READMEs quote

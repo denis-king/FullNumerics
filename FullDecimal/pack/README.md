@@ -6,6 +6,10 @@ roots, `Exp`, `Log`, `Pow` and trigonometry are correctly rounded to exactly the
 Long values run on FullInt's assembly kernels. A `FullDecimal` is an integer mantissa and a decimal
 scale: `1.50` is 150 with scale 2, so `0.1 + 0.2 == 0.3` exactly.
 
+.NET has `BigInteger` for integers of any size, but no built-in decimal type beyond the 28-29
+digits of `decimal`. Python has `decimal` and Java has `BigDecimal`; FullDecimal fills that gap for
+.NET, with correctly rounded functions.
+
 **Status: first preview (0.1.0-preview.1).** The API may still change before 1.0. It is tested
 against Python's `decimal` and `gmpy2` (MPFR) on golden vectors in every rounding mode, and a C++
 version gives the same digits.
@@ -49,18 +53,18 @@ Console.WriteLine(FullDecimal.Exp(1, 100));                 // e to 100 digits, 
 | MPFR | any, binary | all, correctly rounded | per value | (binary) | LGPL, C |
 | Java `BigDecimal` | any | `sqrt` and the integer `pow` | per call (`MathContext`) | yes, but `1.50` ≠ `1.5` in `equals` | JVM |
 
-- **Against `decimal`:** no 28-digit limit, no silent rounding of `+ − ×`, and the functions. The
+- **Next to the built-in `decimal`:** no 28-digit limit, no silent rounding of `+ − ×`, and the functions. The
   formats, cultures and trailing zeros stay, and values of up to 28 digits run at about `decimal`'s
   speed on .NET 8.
 - **Against ExtendedNumerics.BigDecimal** (measured): the precision is set per call, not once for the
   whole process; the functions are correctly rounded (its `Arctan(0.7)` at `Precision = 40` is right
-  to 27 digits); arithmetic is tens to thousands of times faster.
+  to 27 digits); arithmetic is from about 6 to thousands of times faster.
 - **Against libmpdec** (measured; the engine of Python's `decimal`): the same digits, and the
   functions correctly rounded in all seven modes, not only half-even. Faster in multiplication,
   division and the functions; slower in `ToString` and `Round` of long values.
 - **Against MPFR** (measured; binary): decimal results. Faster in `Log10` and `Atan`, and in `Log`
-  and `Pow` from 50 to 1000 digits; behind at 19 digits in `Exp`, `Log`, `Pow` and `Sin`, and in
-  `Sqrt` and division.
+  and `Pow` from 50 to 1000 digits; behind at 19 digits in `Exp`, `Log` and `Pow`, in `Sin` up to
+  300 digits, and in `Sqrt` and division.
 - Not measured: SqlDecimal and Java's `BigDecimal` (the table gives their documentation), PeterO.Numbers
   (`EDecimal`) and Singulink.Numerics.BigDecimal.
 
@@ -73,7 +77,7 @@ above 1 FullDecimal is faster and below 1 it is slower (0.5 = twice as slow). On
 Windows x64, one core of an AMD Ryzen 7 7730U, 2026-12-28, with 13-17% background load; single cells
 vary by 10-15%. libmpdec 4.0.1, ExtendedNumerics.BigDecimal 3004.0.1.330.
 
-Values of up to 28 digits against `decimal`: `+ ×`, `ToString` and `Parse` 0.92-1.12 (level),
+Values of up to 28 digits next to `decimal`: `+ ×`, `ToString` and `Parse` 0.92-1.12 (level),
 division 1.32.
 
 | Long values | 76 digits | 304 | 1216 | 4864 |
@@ -97,10 +101,9 @@ behind at 19 digits in `Exp`, `Log` and `Pow` (0.67-0.94), in `Sin` up to 300 di
 in `Sqrt` and division (0.17-0.74).
 
 Where FullDecimal is behind:
-- against `decimal` on .NET 8: comparison, `Round` and the hash of short values (0.63-0.84, 1-5 ns),
-  and the chain `a / b * c` (0.77: the quotient carries more digits);
-- against `decimal` on .NET Framework 4.8: `+ ×` (0.63), the comparisons (0.43-0.73) and the
-  `"N2"` / `"F2"` formats (0.69-0.77); division (2.2×) and `Parse` (1.9×) are faster there;
+- next to `decimal` on .NET 8: comparison, `Round` and the hash of short values (0.63-0.84, 1-5 ns)
+  and the chain `a / b * c` (0.77: the quotient carries more digits); .NET Framework 4.8: see
+  [the report](https://github.com/denis-king/FullNumerics/blob/master/docs/benchmarks/2026-12-28-fulldecimal-preview1.md);
 - against libmpdec: `+` at 304 digits and with different scales at 76 (0.53-0.75), `ToString` of long values
   (0.46-0.65 from 1216 digits; C++ 0.28 at 10,000), `Parse` at 10,000 digits (C++ 0.79) and `Round`
   of a long value (0.05-0.24 when half the digits go, hundreds of times slower when only a few stay:

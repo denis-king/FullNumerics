@@ -6,6 +6,10 @@ behaves like `decimal` without its 28-digit limit: `+ − ×` are exact, and div
 on FullInt's assembly kernels. A `FullDecimal` is an integer mantissa and a decimal scale: `1.50` is
 150 with scale 2, so `0.1 + 0.2 == 0.3` exactly.
 
+.NET has `BigInteger` for integers of any size, but no built-in decimal type beyond the 28-29
+digits of `decimal`. Python has `decimal` and Java has `BigDecimal`; FullDecimal fills that gap for
+.NET, with correctly rounded functions.
+
 > **Status: first preview, `0.1.0-preview.1`.** The API may still change before 1.0. Install it from
 > the [NuGet package](https://www.nuget.org/packages/FullDecimal) or as the [C++
 > library](FullDecimal.Cpp/README.md) (release archives, a vcpkg port, the sources). It is tested
@@ -85,18 +89,18 @@ form only; `decimal`'s format strings and cultures are .NET's. More: [FullDecima
 | MPFR | any, binary | all, correctly rounded | per value | (binary) | LGPL, C |
 | Java `BigDecimal` | any | `sqrt` and the integer `pow` | per call (`MathContext`) | yes, but `1.50` ≠ `1.5` in `equals` | JVM |
 
-- **Against `decimal`:** no 28-digit limit, no silent rounding of `+ − ×`, and the functions. The
+- **Next to the built-in `decimal`:** no 28-digit limit, no silent rounding of `+ − ×`, and the functions. The
   formats, cultures and trailing zeros stay, and values of up to 28 digits run at about `decimal`'s
   speed on .NET 8.
 - **Against ExtendedNumerics.BigDecimal** (measured): the precision is set per call, not once for the
   whole process; the functions are correctly rounded (its `Arctan(0.7)` at `Precision = 40` is right
-  to 27 digits); arithmetic is tens to thousands of times faster.
+  to 27 digits); arithmetic is from about 6 to thousands of times faster.
 - **Against libmpdec** (measured; the engine of Python's `decimal`): the same digits, and the
   functions correctly rounded in all seven modes, not only half-even. Faster in multiplication,
   division and the functions; slower in `ToString` and `Round` of long values.
 - **Against MPFR** (measured; binary): decimal results. Faster in `Log10` and `Atan`, and in `Log`
-  and `Pow` from 50 to 1000 digits; behind at 19 digits in `Exp`, `Log`, `Pow` and `Sin`, and in
-  `Sqrt` and division.
+  and `Pow` from 50 to 1000 digits; behind at 19 digits in `Exp`, `Log` and `Pow`, in `Sin` up to
+  300 digits, and in `Sqrt` and division.
 - Not measured: SqlDecimal and Java's `BigDecimal` (the table gives their documentation), PeterO.Numbers
   (`EDecimal`) and Singulink.Numerics.BigDecimal. For C++ (libmpdec, MPFR, Boost's `cpp_dec_float`,
   Intel's decimal library) see [FullDecimal.Cpp/README.md](FullDecimal.Cpp/README.md#why-use-it).
@@ -110,7 +114,7 @@ above 1 FullDecimal is faster and below 1 it is slower (0.5 = twice as slow). On
 Windows x64, one core of an AMD Ryzen 7 7730U, 2026-12-28, with 13-17% background load; single cells
 vary by 10-15%. libmpdec 4.0.1, ExtendedNumerics.BigDecimal 3004.0.1.330.
 
-Values of up to 28 digits against `decimal`: `+ ×`, `ToString` and `Parse` 0.92-1.12 (level),
+Values of up to 28 digits next to `decimal`: `+ ×`, `ToString` and `Parse` 0.92-1.12 (level),
 division 1.32.
 
 | Long values | 76 digits | 304 | 1216 | 4864 |
@@ -134,27 +138,22 @@ behind at 19 digits in `Exp`, `Log` and `Pow` (0.67-0.94), in `Sin` up to 300 di
 in `Sqrt` and division (0.17-0.74).
 
 Where FullDecimal is behind:
-- against `decimal` on .NET 8: comparison, `Round` and the hash of short values (0.63-0.84, 1-5 ns),
-  and the chain `a / b * c` (0.77: the quotient carries more digits);
-- against `decimal` on .NET Framework 4.8: `+ ×` (0.63), the comparisons (0.43-0.73) and the
-  `"N2"` / `"F2"` formats (0.69-0.77); division (2.2×) and `Parse` (1.9×) are faster there;
+- next to `decimal` on .NET 8: comparison, `Round` and the hash of short values (0.63-0.84, 1-5 ns)
+  and the chain `a / b * c` (0.77: the quotient carries more digits); .NET Framework 4.8: see
+  [the report](../docs/benchmarks/2026-12-28-fulldecimal-preview1.md);
 - against libmpdec: `+` at 304 digits and with different scales at 76 (0.53-0.75), `ToString` of long values
   (0.46-0.65 from 1216 digits; C++ 0.28 at 10,000), `Parse` at 10,000 digits (C++ 0.79) and `Round`
   of a long value (0.05-0.24 when half the digits go, hundreds of times slower when only a few stay:
   libmpdec drops digits, while a binary mantissa divides by a power of ten; with the next FullInt the
   few-digits case takes about 0.2 µs at any length).
 
-C++ on Windows (MSVC, the same machine and day; libmpdec 4.0.1; MPFR 4.2.2 on vcpkg's GMP, generic C
-without assembly, which flatters FullDecimal), read the same way:
+C++ on Windows (MSVC, the same machine and day; libmpdec 4.0.1), read the same way:
 
 | | 19 digits | 100 | 1000 | 10,000 |
 |---|---|---|---|---|
 | `mul` against libmpdec | 1.0 | 5.9 | 13 | 25 |
 | `div` against libmpdec | 1.9 | 1.6 | 7.3 | 31 |
 | `exp`, `ln`, `pow` against libmpdec | 5.7-21 | 10-46 | 250-700 | 1200-3000 |
-| `ln`, `log10`, `pow`, `atan` against MPFR | 0.82-1.8 | 1.7-3.9 | 1.35-3.5 | 0.76-1.5 |
-| `exp`, `sin` against MPFR | 0.65-0.96 | 0.87-1.1 | 1.1 | 1.2-1.7 |
-| `sqrt`, `div` against MPFR | 0.27-0.35 | 0.31-0.48 | 0.56-0.65 | 0.72-0.75 |
 
 MPFR on a GMP with assembly (Linux in Docker on the same laptop, GCC 13.3, Ubuntu's MPFR 4.2.1 and
 GMP 6.3.0), MPFR's time / FullDecimal's:
