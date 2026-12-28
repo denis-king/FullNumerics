@@ -201,7 +201,7 @@ and `vcpkg-configuration.json`, next to it, names the registry:
       "kind": "git",
       "repository": "https://github.com/denis-king/FullNumerics",
       "reference": "vcpkg-registry",
-      "baseline": "<the newest commit of the branch vcpkg-registry>",
+      "baseline": "193163c0a9f2b2daf993e45a7c0853f8ae1228b8",
       "packages": [ "fullint", "fulldecimal" ]
     }
   ]
@@ -209,7 +209,8 @@ and `vcpkg-configuration.json`, next to it, names the registry:
 ```
 
 The two baselines are full 40-character commit hashes: `git -C <vcpkg> rev-parse HEAD` for your vcpkg,
-and `git ls-remote https://github.com/denis-king/FullNumerics vcpkg-registry` for this registry.
+and `git ls-remote https://github.com/denis-king/FullNumerics vcpkg-registry` for this registry
+(`193163c…` above is the one with FullDecimal 0.1.0-preview.1).
 `vcpkg x-update-baseline` moves both forward later. On Linux x64 install NASM first (`apt install
 nasm`); on Windows vcpkg brings it. Then, with the vcpkg toolchain
 (`-DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake`), `find_package(FullDecimal CONFIG
