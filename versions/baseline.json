@@ -3,6 +3,10 @@
     "fullint": {
       "baseline": "1.0.0-preview.3",
       "port-version": 0
+    },
+    "fulldecimal": {
+      "baseline": "0.1.0-preview.1",
+      "port-version": 0
     }
   }
 }
