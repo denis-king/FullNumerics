@@ -543,6 +543,7 @@ Round; `gmpy2`; `allcr`).
 | Q12 | A convenience precision form in words | later |
 | Q13b | The function interfaces of generic math (`IRootFunctions`, `IPowerFunctions`, `IExponentialFunctions`, `ILogarithmicFunctions`, `ITrigonometricFunctions`, `IHyperbolicFunctions`): they also need `Hypot`, `ExpM1`, `Exp2`, `Exp10`, `LogP1`, `SinPi`, `SinCos`, … | later (extend-only) |
 | Q14 | The neutral sibling-conversion interface in FullInt | when FullFloat starts |
+| Q21 | **Overload traps (the owner, 2026-12-28): find and resolve them; the owner approves the decision after seeing the API in code.** The known one: `Log(x, 50)` is the logarithm to base 50 (`Log(x, FullDecimal newBase)`, as `Math.Log`), while `Exp(x, 50)` / `Sqrt(x, 50)` take 50 as digits; an `int` converts to `FullDecimal` silently. Options: **A** keep (documented; digits through `Log(x, digits, mode)`); **B** a precision type without an implicit conversion from `int` (`new DecimalPrecision(50[, mode])`), added overloads for every function, nothing broken; **C** rename the base form (`LogBase`) and add `Log(x, digits)`. Before deciding: list every overload pair where an `int` could mean two things (C# and C++), and show the candidate API as compiled sample code. FullInt has no such trap (its `Log(value, baseValue)` returns `double`, no digits) | before 1.0 |
 
 Closed by stage 11 (§30): **Q20** (the prototype removed; `FullDecimal.Benchmarks` took over).
 
