@@ -23,8 +23,8 @@
     <PackageId>FullDecimal</PackageId>
     <Version>0.1.0-preview.1</Version>
     <Authors>Denys Omelianenko</Authors>
-    <Description>Arbitrary-precision decimal numbers for .NET on FullInt: exact + - x, division to a chosen number of digits with every rounding mode, no 28-digit limit. A struct that keeps values up to 96 bits inside itself (on par with System.Decimal there, no allocation) and longer ones in FullInt, whose kernels make large numbers fast (multiplication and division several times faster than libmpdec, the library of Python's decimal). The text and the rules of System.Decimal where they overlap.</Description>
-    <PackageTags>decimal;bigdecimal;arbitrary-precision;bignum;money;math;numerics</PackageTags>
+    <Description>Arbitrary-precision decimal numbers for .NET on FullInt: the rules and formats of System.Decimal without its 28-digit limit. Exact + - x; division, roots, Exp, Log, Pow and trigonometry correctly rounded to the digits you ask for, in seven rounding modes. Values up to 96 bits live inside the struct at decimal's speed; long values run on FullInt's assembly kernels (multiplication and division many times faster than libmpdec, the engine of Python's decimal).</Description>
+    <PackageTags>decimal;bigdecimal;arbitrary-precision;bignum;money;math;numerics;precision;exp;log;pow</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RepositoryUrl>https://github.com/denis-king/FullNumerics</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
