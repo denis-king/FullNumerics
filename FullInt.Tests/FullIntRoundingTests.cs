@@ -44,6 +44,45 @@ namespace FullNumerics.Tests
             }
         }
 
+        // a short quotient by 10^k (decided from the top words and bounds of 5^k) and the cases it
+        // must leave to the exact division: multiples and halves of 10^k, and one off them
+        [TestMethod]
+        public void DivideByPow10_ShortQuotient_AsReference()
+        {
+            var rnd = new Random(20261229);
+            foreach (int words in new[] { 1, 2, 3, 4, 6, 8, 16, 33, 64, 100, 101, 130, 200, 1000 })
+            {
+                for (int rep = 0; rep < (words >= 1000 ? 15 : words >= 100 ? 40 : 30); rep++)
+                {
+                    var bytes = new byte[words * 8 + 1];
+                    rnd.NextBytes(bytes);
+                    bytes[bytes.Length - 1] = 0;
+                    if (bytes[bytes.Length - 2] == 0) bytes[bytes.Length - 2] = 1;
+                    var m = new BigInteger(bytes);
+                    if (rnd.Next(2) == 0) m = -m;
+                    int digits = BigInteger.Abs(m).ToString().Length;
+                    int k = digits - rnd.Next(45);
+                    if (rnd.Next(4) == 0) k = digits - rnd.Next(digits / 3 + 1);
+                    if (rnd.Next(8) == 0) k = digits + rnd.Next(3);   // the quotient 0 or near it
+                    if (k < 20) continue;
+                    var p = BigInteger.Pow(10, k);
+                    var baseV = BigInteger.Divide(m, p) * p;
+                    BigInteger s = m.Sign < 0 ? -1 : 1;
+                    foreach (var v in new[] { m, baseV, baseV + s * (p / 2), baseV + s, baseV - s, baseV + s * (p / 2) + s, baseV + s * (p / 2) - s })
+                    {
+                        foreach (var mode in Modes)
+                        {
+                            var want = Reference(v, p, mode);
+                            Assert.AreEqual(want, (BigInteger)FullInt.DivideByPow10((FullInt)v, k, mode), $"{words} words, k {k}, {mode}");
+                            var x = (FullInt)v;
+                            FullInt.DivideByPow10(x, x, k, mode);
+                            Assert.AreEqual(want, (BigInteger)x, "in place");
+                        }
+                    }
+                }
+            }
+        }
+
         private static BigInteger RandomBig(Random rnd, int maxWords)
         {
             var bytes = new byte[rnd.Next(1, maxWords * 8 + 1) + 1];

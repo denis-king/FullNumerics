@@ -516,6 +516,36 @@ void RoundingAgainstGmp()
             CHECK(Same(fq, q.v) && Same(fr, r.v), "DivRemByPow10 near the shortcut");
         }
     }
+    // a short quotient (decided from the top words and bounds of 5^k) and the cases it must leave to
+    // the exact division: multiples and halves of 10^k, and one off them (as C#)
+    for (int words : {1, 4, 16, 64, 100, 101, 130, 200, 1000})
+        for (int rep = 0; rep < (words >= 1000 ? 15 : words >= 100 ? 40 : 30); rep++)
+        {
+            FullInt m = RandomValue(words);
+            if (rng() & 1) m = -m;
+            int digits = (int)m.GetDecimalDigitCount();
+            int k = digits - (int)(rng() % 45);
+            if (rng() % 4 == 0) k = digits - (int)(rng() % (digits / 3 + 1));
+            if (rng() % 8 == 0) k = digits + (int)(rng() % 3);
+            if (k < 20) continue;
+            FullInt p = Pow(FullInt(10), k), s = m.IsNegative() ? FullInt(-1) : FullInt(1);
+            FullInt base = (m / p) * p, half = s * (p >> 1);
+            Mpz mp;
+            ToMpz(p, mp.v);
+            for (const FullInt& v : {m, base, base + half, base + s, base - s, base + half + s, base + half - s})
+            {
+                Mpz mv, want;
+                ToMpz(v, mv.v);
+                for (RoundingMode mode : modes)
+                {
+                    RoundedReference(want.v, mv.v, mp.v, mode);
+                    CHECK(Same(DivideByPow10(v, k, mode), want.v), "DivideByPow10 short quotient");
+                    FullInt x = v;
+                    DivideByPow10(x, x, k, mode);
+                    CHECK(Same(x, want.v), "DivideByPow10 short quotient in place");
+                }
+            }
+        }
     // a huge exponent answers at once (no 10^k is built)
     for (RoundingMode mode : modes)
     {

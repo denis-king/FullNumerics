@@ -4,6 +4,7 @@
 #include <fullnumerics/FullInt.h>
 
 #include <algorithm>
+#include <bit>
 #include <cstdint>
 #include <stdexcept>
 #include <vector>
@@ -152,6 +153,113 @@ FullInt MultiplyByPow10(const FullInt& value, int exponent)
     return r;
 }
 
+namespace
+{
+
+// ---- a short quotient by 10^k: from the top words of the value, never 10^k whole ----
+//
+// 5^k in [lo, hi]·2^s, lo and hi of about W bits, so 10^k in [lo, hi]·2^t with t = s + k. With
+// M = |m| >> t, |m| in [M·2^t, (M + 1)·2^t) and x = |m| / 10^k in [M / hi, (M + 1) / lo). With
+// H = floor(2M / hi) and a nonzero remainder 2x > H; if also 2(M + 1) < (H + 1)·lo, 2x < H + 1:
+// 2x strictly inside (H, H + 1), so the quotient is H >> 1, the remainder is not 0 and H's parity
+// says above or below a half. Otherwise (exact multiples and halves of 10^k, and a few near them)
+// undecided: the exact division. W = the quotient's bits + 128.
+struct ShortQuotientScratch
+{
+    int k = -1;
+    int64_t w = 0, s = 0;   // the bounds' width and scale
+    FullInt lo, hi, m, t, h, r, a, c;
+};
+thread_local ShortQuotientScratch shortQuotient;
+
+constexpr double Log2Of10 = 3.3219280948873623;
+// below this the exact division by the cached 10^k is as fast or faster (here 140-200 ns at any
+// length, there 85-300 ns up to 100 words, 300-640 at 256)
+constexpr int64_t ShortQuotientFromBits = 100 * 64;
+
+int64_t MagnitudeBits(CSpan w)
+{
+    return (int64_t)w.size() * 64 - std::countl_zero(w[0]);
+}
+
+// lo·2^s <= 5^k <= hi·2^s, lo of at least w bits (exact while 5^k fits); the last k kept. With the
+// length limit k is above 1445 here (n >= 6400 bits, k·log2 10 >= 3n/4), past the cached powers.
+// Two powerings, one cut down and one cut up at every step.
+void Pow5Bounds(ShortQuotientScratch& c, int k, int64_t w)
+{
+    if (c.k == k && c.w >= w) return;
+    c.k = k;
+    c.w = w;
+    c.lo = FullInt(1);
+    c.hi = FullInt(1);
+    int64_t s = 0;
+    FullInt& t1 = c.t;   // free until the division
+    FullInt& t2 = c.h;
+    for (int b = 31 - std::countl_zero((uint32_t)k); b >= 0; b--)
+    {
+        Multiply(t1, c.lo, c.lo);
+        Multiply(t2, c.hi, c.hi);
+        s *= 2;
+        if ((k >> b) & 1)
+        {
+            Multiply(c.lo, t1, (uint64_t)5);
+            Multiply(c.hi, t2, (uint64_t)5);
+        }
+        else
+        {
+            std::swap(c.lo, t1);
+            std::swap(c.hi, t2);
+        }
+        int64_t bl = MagnitudeBits(c.lo.Words());
+        if (bl > w)
+        {
+            int r = (int)(bl - w);
+            ShiftRight(c.lo, c.lo, r);
+            ShiftRight(c.hi, c.hi, r);
+            Add(c.hi, c.hi, FullInt(1));   // the dropped bits rounded up
+            s += r;
+        }
+    }
+    c.s = s;
+}
+
+bool TryDivideByPow10Short(FullInt& result, const FullInt& value, int k, RoundingMode mode)
+{
+    CSpan v = value.Words();   // the magnitude, most significant first
+    int64_t n = MagnitudeBits(v);
+    if (n < ShortQuotientFromBits) return false;
+    double qb = (double)n - k * Log2Of10;
+    if (qb < -2 || qb > n / 4.0) return false;
+    ShortQuotientScratch& c = shortQuotient;
+    Pow5Bounds(c, k, (int64_t)std::max(qb, 0.0) + 128);
+    int64_t t = c.s + k;
+
+    // M = |m| >> t from m's top words (the magnitude whatever the sign; m read here only, so
+    // result may be m)
+    size_t ws = (size_t)(t >> 6);
+    if (ws >= v.size()) return false;
+    c.m = FullInt(false, CSpan(v.data(), v.size() - ws));
+    ShiftRight(c.m, c.m, (int)(t & 63));
+
+    ShiftLeft(c.t, c.m, 1);
+    DivRem(c.h, c.r, c.t, c.hi);   // H = floor(2M / hi)
+    if (c.r.IsZero()) return false;
+    Add(c.t, c.h, FullInt(1));
+    Multiply(c.a, c.t, c.lo);      // (H + 1)·lo
+    Add(c.t, c.m, FullInt(1));
+    ShiftLeft(c.c, c.t, 1);        // 2(M + 1)
+    if (!(c.c < c.a)) return false;
+
+    bool negative = value.IsNegative(), aboveHalf = !c.h.IsEven();
+    ShiftRight(result, c.h, 1);
+    if (RoundAway(mode, negative, aboveHalf ? 1 : -1, !result.IsEven())) Add(result, result, FullInt(1));
+    if (negative) result = -result;
+    if (c.m.Length() > 1024) c = ShortQuotientScratch();   // keep no long buffers per thread
+    return true;
+}
+
+}  // namespace
+
 void DivideByPow10(FullInt& result, const FullInt& value, int exponent, RoundingMode mode)
 {
     CheckMode(mode);
@@ -167,6 +275,7 @@ void DivideByPow10(FullInt& result, const FullInt& value, int exponent, Rounding
     }
     if (exponent > 19)
     {
+        if (TryDivideByPow10Short(result, value, exponent, mode)) return;
         if (exponent < Pow10Cached) Divide(result, value, Pow10Small(exponent), mode);
         else Divide(result, value, Pow10Big(exponent), mode);
         return;
