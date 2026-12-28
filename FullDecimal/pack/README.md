@@ -49,29 +49,22 @@ Console.WriteLine(FullDecimal.Exp(1, 100));                 // e to 100 digits, 
 | MPFR | any, binary | all, correctly rounded | per value | (binary) | LGPL, C |
 | Java `BigDecimal` | any | `sqrt` and the integer `pow` | per call (`MathContext`) | yes, but `1.50` ≠ `1.5` in `equals` | JVM |
 
-- **Against `decimal`:** there is no 28-digit limit and no silent rounding of `+ − ×`. Division goes
-  to as many digits as you ask, in seven rounding modes, and the functions are there. FullDecimal
-  keeps what `decimal` users rely on: the trailing zeros, every format string, `NumberStyles` and
-  culture, a struct whose `default` is 0. Values of up to 28 digits (`decimal`'s range) live inside
-  the struct without allocation and run at about `decimal`'s speed on .NET 8.
-- **Against ExtendedNumerics.BigDecimal** (measured): the precision is an argument of each call, not
-  a static setting shared by the whole process. The functions give exactly the digits asked for:
-  with `Precision = 40` its `Arctan(0.7)` returns 165 digits, right to 27. FullDecimal is 6-1300×
-  faster in `+`, 10-88× in `×` and 75-13,000× in division at 76 to 4864 digits.
-- **Against libmpdec** (measured; the C engine of Python's `decimal`): the results are the same,
-  digit for digit, and FullDecimal's functions are correctly rounded in all seven modes (libmpdec's
-  only with half-even). On long values multiplication is up to 50× faster (.NET, 4864 digits; C++ 25×
-  at 10,000) and division up to 31×; the functions are 2.5-21× faster at 19 digits and hundreds to
-  thousands of times faster at 1000-10,000 digits. libmpdec is faster in `ToString` of long values and
-  in `Round` of a long value (up to 20× when half the digits go, hundreds of times when only a few
-  stay).
-- **Against MPFR** (measured; binary, the speed reference for correctly rounded functions):
-  FullDecimal is level or faster in `Exp`, `Log`, `Log10`, `Pow` and `Atan` at most sizes, with
-  decimal results. It is behind in `Sqrt` and division (0.27-0.75) and in `Sin` below 1000 digits
-  (0.65-0.87).
-- SqlDecimal and Java's `BigDecimal` were not measured; the table gives what their documentation
-  states. Other .NET packages, not measured either: PeterO.Numbers (`EDecimal`) and
-  Singulink.Numerics.BigDecimal.
+- **Against `decimal`:** no 28-digit limit, no silent rounding of `+ − ×`, and the functions. The
+  formats, cultures and trailing zeros stay, and values of up to 28 digits run at about `decimal`'s
+  speed on .NET 8.
+- **Against ExtendedNumerics.BigDecimal** (measured): the precision is set per call, not once for the
+  whole process; the functions are correctly rounded (its `Arctan(0.7)` at `Precision = 40` is right
+  to 27 digits); arithmetic is tens to thousands of times faster.
+- **Against libmpdec** (measured; the engine of Python's `decimal`): the same digits, and the
+  functions correctly rounded in all seven modes, not only half-even. Faster in multiplication,
+  division and the functions; slower in `ToString` and `Round` of long values.
+- **Against MPFR** (measured; binary): decimal results. Faster in `Log10` and `Atan`, and in `Log`
+  and `Pow` from 50 to 1000 digits; behind at 19 digits in `Exp`, `Log`, `Pow` and `Sin`, and in
+  `Sqrt` and division.
+- Not measured: SqlDecimal and Java's `BigDecimal` (the table gives their documentation), PeterO.Numbers
+  (`EDecimal`) and Singulink.Numerics.BigDecimal.
+
+The figures are in the next section.
 
 ## Speed
 
@@ -97,9 +90,11 @@ division 1.32.
 |---|---|---|---|
 | `Sqrt`, `Exp`, `Log`, `Log10`, `Pow` | 2.5-11 | 5.9-27 | 133-617 |
 
-Against MPFR (measured in C++, the same algorithms): level or faster in `Exp`, `Log`, `Log10`, `Pow`
-and `Atan` at most sizes; behind in `Sqrt` and division (0.27-0.75) and in `Sin` below 1000 digits
-(0.65-0.87).
+Against MPFR (C++, the same algorithms; MPFR 4.2.1 on Ubuntu's GMP 6.3.0 with its assembly kernels,
+Linux on the same laptop): faster in `Log10` (1.4-3.3) and `Atan` (1.1-1.9) from 19 to 10,000 digits
+and in `Log` and `Pow` from 50 to 1000 digits (1.3-1.75); level in `Exp` from 50 digits (0.88-1.16);
+behind at 19 digits in `Exp`, `Log` and `Pow` (0.67-0.94), in `Sin` up to 300 digits (0.52-0.82), and
+in `Sqrt` and division (0.17-0.74).
 
 Where FullDecimal is behind:
 - against `decimal` on .NET 8: comparison, `Round` and the hash of short values (0.63-0.84, 1-5 ns),

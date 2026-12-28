@@ -56,10 +56,12 @@ a thousand digits, every digit correct), and porting code from Python's `decimal
   all seven rounding modes (libmpdec's only with half-even), and there is trigonometry. libmpdec is
   faster in `ToString` of long values and in `Round` of a long value (hundreds of times when only a few
   digits stay; about 120 ns at any length with the next FullInt).
-- **Against MPFR** (measured): the results are decimal, with no conversion. FullDecimal is level or
-  faster in `exp`, `ln`, `log10`, `pow` and `atan` at most sizes, and behind in `sqrt` and division
-  (0.27-0.75) and in `sin` below 1000 digits (0.65-0.87). It is MIT-licensed, so a static link into a
-  closed product needs only the MIT notice, where LGPL asks for relinking.
+- **Against MPFR** (measured, on a GMP with assembly): the results are decimal, with no conversion.
+  FullDecimal is faster in `log10` (1.4-3.3) and `atan` (1.1-1.9) at every size and in `ln` and `pow`
+  from 50 to 1000 digits (1.3-1.75), and level in `exp` from 50 digits. MPFR is ahead at 19 digits in
+  `exp`, `ln` and `pow` (0.67-0.94), in `sin` up to 300 digits and in `sqrt` and division
+  (0.17-0.74). FullDecimal is MIT-licensed, so a static link into a closed product needs only the MIT
+  notice, where LGPL asks for relinking.
 - Boost's `cpp_dec_float` and Intel's library were not measured; the table gives what their
   documentation states.
 - **Windows and MSVC are first-class**, as for FullInt: CMake, ready-built archives and a vcpkg port.
@@ -112,7 +114,8 @@ static methods):
 
 The cell is how many times as fast FullDecimal is: the rival's time divided by FullDecimal's, so
 above 1 FullDecimal is faster and below 1 it is slower (0.5 = twice as slow). MSVC, one run on one
-core of an AMD Ryzen 7 7730U with 13-17% background load, 2026-12-28; libmpdec 4.0.1, MPFR 4.2.2.
+core of an AMD Ryzen 7 7730U with 13-17% background load, 2026-12-28; libmpdec 4.0.1, MPFR 4.2.2 on
+vcpkg's GMP 6.3.0 (generic C without assembly, which slows MPFR down).
 Single cells vary by 10-15%, and MPFR's time does not include converting its binary result to
 decimal.
 
@@ -124,6 +127,21 @@ decimal.
 | `ln`, `log10`, `pow`, `atan` against MPFR | 0.82-1.8 | 1.7-3.9 | 1.35-3.5 | 0.76-1.5 |
 | `exp`, `sin` against MPFR | 0.65-0.96 | 0.87-1.1 | 1.1 | 1.2-1.7 |
 | `sqrt`, `div` against MPFR | 0.27-0.35 | 0.31-0.48 | 0.56-0.65 | 0.72-0.75 |
+
+MPFR on a GMP with assembly (Linux in Docker on the same laptop and core, GCC 13.3, Ubuntu's MPFR
+4.2.1 and GMP 6.3.0) is 10-25% faster at 19-300 digits; MPFR's time / FullDecimal's there:
+
+| MPFR / FullDecimal, Linux | 19 | 50 | 100 | 300 | 1000 | 10000 |
+|---|---|---|---|---|---|---|
+| mul | 0.98 | 0.72 | **1.17** | **1.01** | 0.92 | **1.01** |
+| div | 0.25 | 0.33 | 0.34 | 0.47 | 0.61 | 0.69 |
+| sqrt | 0.17 | 0.22 | 0.25 | 0.33 | 0.41 | 0.74 |
+| exp | 0.75 | 0.88 | 0.92 | 0.99 | **1.08** | **1.16** |
+| ln | 0.67 | **1.44** | **1.59** | **1.75** | **1.57** | 0.73 |
+| log10 | **1.55** | **2.75** | **2.97** | **3.32** | **3.08** | **1.43** |
+| pow | 0.94 | **1.36** | **1.39** | **1.36** | **1.27** | 0.95 |
+| sin | 0.52 | 0.69 | 0.72 | 0.82 | **1.08** | **1.71** |
+| atan | **1.09** | **1.91** | **1.90** | **1.42** | **1.17** | **1.08** |
 
 Behind libmpdec: `ToString` of long values (level to 0.8 up to 300 digits, 0.28-0.66 from 1000),
 `Parse` at 10,000 digits (0.79) and `Round` of a long value (0.002-0.45 at 4 to 10,000 words with

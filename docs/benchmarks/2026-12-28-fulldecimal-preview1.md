@@ -10,7 +10,8 @@ built against FullInt at its tag `v1.0.0-preview.3`, the FullInt the package dep
   into a reused number); ExtendedNumerics.BigDecimal 3004.0.1.330 (on .NET 8; on .NET Framework the
   libmpdec column is absent).
 - **C++:** `FullDecimal/FullDecimal.Cpp/bench/fulldecimal_vs_rivals.cpp` (`--digits
-  19,50,100,300,1000,10000 --cpu 8`), MSVC, against libmpdec 4.0.1 and MPFR 4.2.2 (GMP 6.3.0, vcpkg).
+  19,50,100,300,1000,10000 --cpu 8`), MSVC, against libmpdec 4.0.1 and MPFR 4.2.2 (GMP 6.3.0 from vcpkg: generic C, no assembly; a run
+  on Linux against a GMP with assembly is below).
   MPFR works in binary at ceil(D·log2 10) bits; its conversion to decimal is not timed. Batches of
   about 3 ms, the minimum over 7 rounds, the libraries interleaved.
 - **The same results:** before timing, every function result is compared with libmpdec's and MPFR's
@@ -36,11 +37,15 @@ FullDecimal is faster** (bold), below 1 it is slower (0.5 = twice as slow, 0.05 
   and `Round` of a long value (0.05-0.24: a binary mantissa divides by 10^k, libmpdec drops digits; much faster with FullInt preview.4, below).
 - **Functions against libmpdec:** 2.5-21× faster at 19 digits, 6-46× at 100, 130-700× at 1000, up to
   4300× at 10,000 (C++).
-- **Functions against MPFR** (C++), the fastest correctly rounded library and binary: `log10`
+- **Functions against MPFR** (C++), the fastest correctly rounded library and binary, on vcpkg's
+  GMP (generic C, no assembly): `log10`
   1.5-3.9× and `atan` 1.2-2.5× faster at every size; `ln` and `pow` faster from 50 to 1000 digits
   (1.4-2.1×), level or behind at 19 and at 10,000 (0.76-1.05); `exp` level to 1.2×; `sin`
   0.65-0.87 up to 300 digits, faster from 1000 (1.1-1.7×); `sqrt` and division behind (0.27-0.75), the cost of the
   decimal scaling; `mul` level (0.94-1.22).
+  Against MPFR on a GMP with assembly (Linux, below) 10-25% less at 19-300 digits: `log10` and `atan`
+  still faster everywhere, `ln` and `pow` from 50 to 1000 digits; at 19 digits MPFR ahead in `exp`,
+  `ln` and `pow` (0.67-0.94).
 - **Against ExtendedNumerics.BigDecimal** (.NET 8): `+` 6-1300×, `×` 10-88×, division 75-13,000× faster.
 
 ## .NET: short values against `decimal`
@@ -160,6 +165,34 @@ round to D digits; x = 1.2345678901234567890123, 0.7 for `sin` and `atan`, `pow(
 | atan | 1.71 µs | 2.92 µs | 4.54 µs | 14.94 µs | 79.89 µs | 3.94 ms |
 | tostr | 68.8 ns | 155 ns | 235 ns | 612 ns | 2.83 µs | 65.64 µs |
 | parse | 44.4 ns | 142 ns | 193 ns | 419 ns | 1.57 µs | 38.69 µs |
+
+## C++ on Linux: MPFR on a GMP with assembly
+
+The Windows run above links MPFR 4.2.2 and GMP 6.3.0 from vcpkg, built by MSVC from GMP's generic C
+code without its assembly kernels, which slows MPFR down. The same benchmark was run again on the
+same laptop and core in Docker (Ubuntu 24.04 under WSL2, GCC 13.3, FullInt at `v1.0.0-preview.3`),
+against Ubuntu's MPFR 4.2.1 and GMP 6.3.0, which has GMP's assembly kernels; libmpdec 4.0.1 was
+built from the same source. The data: `2026-12-28-fulldecimal-preview1-linux-x64-ryzen7730u-cpp-ubuntu-gmp.csv`.
+Read as above: MPFR's time / FullDecimal's, above 1 FullDecimal is faster.
+
+| MPFR / FullDecimal, Linux | 19 | 50 | 100 | 300 | 1000 | 10000 |
+|---|---|---|---|---|---|---|
+| mul | 0.98 | 0.72 | **1.17** | **1.01** | 0.92 | **1.01** |
+| div | 0.25 | 0.33 | 0.34 | 0.47 | 0.61 | 0.69 |
+| sqrt | 0.17 | 0.22 | 0.25 | 0.33 | 0.41 | 0.74 |
+| exp | 0.75 | 0.88 | 0.92 | 0.99 | **1.08** | **1.16** |
+| ln | 0.67 | **1.44** | **1.59** | **1.75** | **1.57** | 0.73 |
+| log10 | **1.55** | **2.75** | **2.97** | **3.32** | **3.08** | **1.43** |
+| pow | 0.94 | **1.36** | **1.39** | **1.36** | **1.27** | 0.95 |
+| sin | 0.52 | 0.69 | 0.72 | 0.82 | **1.08** | **1.71** |
+| atan | **1.09** | **1.91** | **1.90** | **1.42** | **1.17** | **1.08** |
+
+Against this MPFR the picture is 10-25% less favourable at 19-300 digits and about the same at
+10,000. FullDecimal stays faster in `log10` (1.4-3.3) and `atan` (1.1-1.9) at every size and in
+`ln` and `pow` from 50 to 1000 digits (1.3-1.75), and is level in `exp` from 50 digits (0.88-1.16).
+At 19 digits MPFR is ahead in `exp` (0.75), `ln` (0.67) and `pow` (0.94); `sin` is behind up to 300
+digits (0.52-0.82), and `sqrt` and division are behind at every size (0.17-0.74). The READMEs quote
+these Linux figures for MPFR.
 
 ## Precision of ExtendedNumerics.BigDecimal's functions
 
