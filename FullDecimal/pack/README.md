@@ -41,7 +41,7 @@ Console.WriteLine(FullDecimal.Exp(1, 100));                 // e to 100 digits, 
 
 | | Digits | Functions | Precision | `1.50` stays `1.50` | License |
 |---|---|---|---|---|---|
-| **FullDecimal** | any (scale up to ±10⁹) | `Sqrt`, `Exp`, `Log`, `Pow`, trigonometry, correctly rounded in 7 modes | per call | yes, and `1.50 == 1.5` | MIT |
+| **FullDecimal** | any (scale up to ±10⁹) | `Sqrt`, `Cbrt`, `RootN`, `Exp`, `Log`, `Log10`, `Log2`, `Pow`; `Sin`, `Cos`, `Tan` and their inverses; the hyperbolic functions and their inverses; π and e; all correctly rounded in 7 modes | per call | yes, and `1.50 == 1.5` | MIT |
 | `System.Decimal` | 28-29 | none | fixed | yes | built in |
 | `System.Data.SqlTypes.SqlDecimal` | 38 | `Power` only, through `double` | fixed per value | yes | built in |
 | ExtendedNumerics.BigDecimal | any | a wide set, trigonometry included; not correctly rounded (measured) | one static setting per process | no by default (a static switch) | MIT |
@@ -63,14 +63,15 @@ Console.WriteLine(FullDecimal.Exp(1, 100));                 // e to 100 digits, 
   only with half-even). On long values multiplication is up to 50× faster (.NET, 4864 digits; C++ 25×
   at 10,000) and division up to 31×; the functions are 2.5-21× faster at 19 digits and hundreds to
   thousands of times faster at 1000-10,000 digits. libmpdec is faster in `ToString` of long values and
-  in `Round` of a long value (up to 20×).
+  in `Round` of a long value (up to 20× when half the digits go, hundreds of times when only a few
+  stay).
 - **Against MPFR** (measured; binary, the speed reference for correctly rounded functions):
   FullDecimal is level or faster in `Exp`, `Log`, `Log10`, `Pow` and `Atan` at most sizes, with
   decimal results. It is behind in `Sqrt` and division (0.27-0.75) and in `Sin` below 1000 digits
   (0.65-0.87).
 - SqlDecimal and Java's `BigDecimal` were not measured; the table gives what their documentation
-  states. Other .NET packages, not measured either: PeterO.Numbers (`EDecimal`: `Exp`, `Log`, `Pow`,
-  `Sqrt`, no trigonometry; CC0) and Singulink.Numerics.BigDecimal (arithmetic only).
+  states. Other .NET packages, not measured either: PeterO.Numbers (`EDecimal`) and
+  Singulink.Numerics.BigDecimal.
 
 ## Speed
 

@@ -44,7 +44,7 @@ a thousand digits, every digit correct), and porting code from Python's `decimal
 
 | | Digits | Functions | `1.50` kept | License |
 |---|---|---|---|---|
-| **FullDecimal** | any (scale up to ±10⁹) | `sqrt`, `exp`, `log`, `pow`, trigonometry, correctly rounded in 7 modes | yes, and `1.50 == 1.5` | MIT |
+| **FullDecimal** | any (scale up to ±10⁹) | `Sqrt`, `Cbrt`, `RootN`, `Exp`, `Log`, `Log10`, `Log2`, `Pow`; `Sin`, `Cos`, `Tan` and their inverses; the hyperbolic functions and their inverses; π and e; all correctly rounded in 7 modes | yes, and `1.50 == 1.5` | MIT |
 | libmpdec (Python's `decimal`) | any | `sqrt`, `exp`, `ln`, `log10`, `pow`, correctly rounded with half-even only; no trigonometry | yes | BSD |
 | MPFR | any, binary | all, correctly rounded | (binary) | LGPL |
 | Boost.Multiprecision `cpp_dec_float` | fixed at compile time | yes; rounding not guaranteed (documented) | no | Boost |
