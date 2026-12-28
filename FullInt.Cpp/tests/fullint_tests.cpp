@@ -518,7 +518,7 @@ void RoundingAgainstGmp()
     }
     // a short quotient (decided from the top words and bounds of 5^k) and the cases it must leave to
     // the exact division: multiples and halves of 10^k, and one off them (as C#)
-    for (int words : {1, 4, 16, 64, 100, 101, 130, 200, 1000})
+    for (int words : {1, 4, 16, 63, 64, 100, 101, 130, 200, 1000})
         for (int rep = 0; rep < (words >= 1000 ? 15 : words >= 100 ? 40 : 30); rep++)
         {
             FullInt m = RandomValue(words);
@@ -527,6 +527,7 @@ void RoundingAgainstGmp()
             int k = digits - (int)(rng() % 45);
             if (rng() % 4 == 0) k = digits - (int)(rng() % (digits / 3 + 1));
             if (rng() % 8 == 0) k = digits + (int)(rng() % 3);
+            if (rng() % 3 == 0) k = 20 + (int)(rng() % (uint64_t)std::max(digits - 19, 1));   // a long quotient: (m >> k) / 5^k
             if (k < 20) continue;
             FullInt p = Pow(FullInt(10), k), s = m.IsNegative() ? FullInt(-1) : FullInt(1);
             FullInt base = (m / p) * p, half = s * (p >> 1);

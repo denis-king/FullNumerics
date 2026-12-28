@@ -125,7 +125,9 @@ namespace FullNumerics
             }
             if (exponent > 19)
             {
-                if (!tryDivideByPow10Short(result, value, exponent, mode)) divideRoundedInto(result, value, Pow10(exponent), mode);
+                if (tryDivideByPow10Short(result, value, exponent, mode)) return;
+                if (value.value.Length >= ViaPow5FromWords && value.value.Length < ViaPow5BelowWords) divideByPow10ViaPow5(result, value, exponent, mode);
+                else divideRoundedInto(result, value, Pow10(exponent), mode);
                 return;
             }
             ulong p = FullInt.SmallPow10[exponent];
@@ -135,6 +137,80 @@ namespace FullNumerics
             int half = rem > rest ? 1 : rem == rest ? 0 : -1;
             if (RoundAway(mode, negative, half, !result.IsEven)) StepAway(result, negative);
         }
+
+        // target = |value| >> shift from the top words (whatever value's sign; target must not be
+        // value); false when nothing is left (target not written)
+        private static bool magnitudeShiftRightInto(FullInt target, FullInt value, long shift)
+        {
+            Span<ulong> v = FullHelper.DeleteZeros(value.value);
+            long ws = shift >> 6;
+            int bs = (int)(shift & 63);
+            if (ws >= v.Length) return false;
+            int len = v.Length - (int)ws;
+            ulong[] b = target.WritableBuffer(len, mustBeNew: false);
+            int off = b.Length - len;
+            if (off > 0) b.AsSpan(0, off).Clear();
+            for (int i = 0; i < len; i++)
+                b[off + i] = bs == 0 ? v[i] : (v[i] >> bs) | (i > 0 ? v[i - 1] << (64 - bs) : 0);
+            target.SetResult(false);
+            return true;
+        }
+
+        // bit j of a magnitude (most significant first, leading zeros allowed), and whether any bit
+        // in [0, j) is set
+        private static bool MagnitudeBit(ulong[] w, long j)
+        {
+            long wi = w.Length - 1 - (j >> 6);
+            return wi >= 0 && ((w[wi] >> (int)(j & 63)) & 1) != 0;
+        }
+
+        private static bool MagnitudeAnyBelow(ulong[] w, long j)
+        {
+            long full = j >> 6;
+            for (long i = 0; i < full && i < w.Length; i++) if (w[w.Length - 1 - i] != 0) return true;
+            int part = (int)(j & 63);
+            return full < w.Length && part != 0 && (w[w.Length - 1 - full] & ((1UL << part) - 1)) != 0;
+        }
+
+        // ---- the exact quotient by 10^k = 5^k·2^k: (|m| >> k) / 5^k ----
+        //
+        // |m| = a·2^k + low and a = q·5^k + r5 give |m| = q·10^k + rem with rem = r5·2^k + low: the
+        // divisor about 30 % shorter than 10^k and the dividend k bits shorter. The half: 2·rem
+        // against 5^k·2^k, with d = 5^k - 2·r5 (odd, 5^k is): d >= 3 below; d <= -1 above; d = 1 as
+        // low against 2^(k-1), bit k - 1 of m and the bits under it.
+        // below 64 words the extra shift and checks cost about what the shorter divisor saves; from
+        // 64 to 4096 words 1.05-1.5x (C++ 1.12-1.43x from 128) with 25-75 % of the digits cut. At
+        // 10 000 words some shapes of the division lose (C# cut 30-40 % 0.86x, C++ 75 % 0.66x), so
+        // not past 8192 words
+        private const int ViaPow5FromWords = 64, ViaPow5BelowWords = 8192;
+
+        private void divideByPow10ViaPow5(FullInt result, FullInt value, int k, RoundingMode mode)
+        {
+            bool negative = value.IsNegative;
+            ulong[] w = value.value;
+            bool lowHalf = MagnitudeBit(w, k - 1), lowUnder = MagnitudeAnyBelow(w, k - 1);
+            var a = _remainderScratch ??= new FullInt(0);
+            if (!magnitudeShiftRightInto(a, value, k)) WriteWord(a, 0, false);
+            var r5 = _pow5Remainder ??= new FullInt(0);
+            FullInt p5 = FullInt.Pow5(k);
+            divRemInto(result, r5, a, p5);   // result = q >= 0 (value read above: result may be value)
+            if (!r5.IsZero || lowHalf || lowUnder)
+            {
+                int half;
+                if (CompareTwice(r5.value, p5.value) > 0) half = 1;   // 2·r5 > 5^k: d <= -1
+                else
+                {
+                    addInto(r5, r5, One, negate2: false);
+                    half = CompareTwice(r5.value, p5.value) < 0 ? -1   // 2·r5 + 2 < 5^k: d >= 3
+                         : lowHalf ? (lowUnder ? 1 : 0) : -1;           // d = 1
+                }
+                if (RoundAway(mode, negative, half, !result.IsEven)) addInto(result, result, One, negate2: false);
+            }
+            if (negative) addInto(result, Zero0, result, negate2: true);
+            if (a.value.Length > 64) _remainderScratch = null;   // keep no long buffers per thread
+            if (r5.value.Length > 64) _pow5Remainder = null;
+        }
+        [ThreadStatic] private static FullInt? _pow5Remainder;
 
         // ---- a short quotient by 10^k: from the top words of the value, never 10^k whole ----
         //
@@ -201,19 +277,8 @@ namespace FullNumerics
             pow5Bounds(c, k, w);
             long t = c.S + k;
 
-            // M = |m| >> t from m's top words (the magnitude whatever the sign; m read here only,
-            // so result may be m)
-            Span<ulong> v = FullHelper.DeleteZeros(value.value);
-            long ws = t >> 6;
-            int bs = (int)(t & 63);
-            if (ws >= v.Length) return false;
-            int mLen = v.Length - (int)ws;
-            ulong[] mb = c.M.WritableBuffer(mLen, mustBeNew: false);
-            int off = mb.Length - mLen;
-            if (off > 0) mb.AsSpan(0, off).Clear();
-            for (int i = 0; i < mLen; i++)
-                mb[off + i] = bs == 0 ? v[i] : (v[i] >> bs) | (i > 0 ? v[i - 1] << (64 - bs) : 0);
-            c.M.SetResult(false);
+            // M = |m| >> t from m's top words (m read here only, so result may be m)
+            if (!magnitudeShiftRightInto(c.M, value, t)) return false;
 
             shiftLeftInto(c.T, c.M, 1);
             divRemInto(c.H, c.R, c.T, c.Hi);   // H = floor(2M / hi)

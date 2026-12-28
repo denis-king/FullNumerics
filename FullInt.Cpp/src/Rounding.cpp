@@ -258,6 +258,66 @@ bool TryDivideByPow10Short(FullInt& result, const FullInt& value, int k, Roundin
     return true;
 }
 
+// ---- the exact quotient by 10^k = 5^k·2^k: (|m| >> k) / 5^k ----
+//
+// |m| = a·2^k + low and a = q·5^k + r5 give |m| = q·10^k + rem with rem = r5·2^k + low: the divisor
+// about 30 % shorter than 10^k and the dividend k bits shorter. The half: 2·rem against 5^k·2^k,
+// with d = 5^k - 2·r5 (odd, 5^k is): d >= 3 below; d <= -1 above; d = 1 as low against 2^(k-1),
+// bit k - 1 of m and the bits under it.
+// from 128 words 1.12-1.43x with 25-75 % of the digits cut, 64 about even, below it slower; at
+// 10 000 words some shapes of the division lose (75 % cut 0.66x), so not past 8192 words (as C#)
+constexpr uint32_t ViaPow5FromWords = 64, ViaPow5BelowWords = 8192;
+thread_local FullInt pow5Remainder;
+
+bool MagnitudeBit(CSpan w, int64_t j)
+{
+    int64_t wi = (int64_t)w.size() - 1 - (j >> 6);
+    return wi >= 0 && ((w[(size_t)wi] >> (j & 63)) & 1) != 0;
+}
+
+bool MagnitudeAnyBelow(CSpan w, int64_t j)   // any bit in [0, j)
+{
+    int64_t full = j >> 6;
+    for (int64_t i = 0; i < full && i < (int64_t)w.size(); i++)
+        if (w[w.size() - 1 - (size_t)i] != 0) return true;
+    int part = (int)(j & 63);
+    return full < (int64_t)w.size() && part != 0 && (w[w.size() - 1 - (size_t)full] & ((uint64_t(1) << part) - 1)) != 0;
+}
+
+void DivideByPow10ViaPow5(FullInt& result, const FullInt& value, int k, RoundingMode mode)
+{
+    bool negative = value.IsNegative();
+    CSpan w = value.Words();
+    bool lowHalf = MagnitudeBit(w, k - 1), lowUnder = MagnitudeAnyBelow(w, k - 1);
+    FullInt& a = scratch;
+    size_t ws = (size_t)(k >> 6);
+    if (ws >= w.size()) a = FullInt(0);
+    else
+    {
+        a = FullInt(false, CSpan(w.data(), w.size() - ws));
+        ShiftRight(a, a, k & 63);
+    }
+    const FullInt& p5 = k < detail::Pow5Cached ? detail::Pow5Small(k) : detail::Pow5Big(k);
+    FullInt& r5 = pow5Remainder;
+    DivRem(result, r5, a, p5);   // result = q >= 0 (value read above: result may be value)
+    if (!r5.IsZero() || lowHalf || lowUnder)
+    {
+        CSpan pw = p5.Words();
+        int half;
+        if (CompareTwice(r5.Words().data(), r5.Length(), pw.data(), pw.size()) > 0) half = 1;   // d <= -1
+        else
+        {
+            Add(r5, r5, FullInt(1));
+            half = CompareTwice(r5.Words().data(), r5.Length(), pw.data(), pw.size()) < 0 ? -1   // d >= 3
+                 : lowHalf ? (lowUnder ? 1 : 0) : -1;                                             // d = 1
+        }
+        if (RoundAway(mode, negative, half, !result.IsEven())) Add(result, result, FullInt(1));
+    }
+    if (negative) result = -result;
+    if (a.Length() > 64) a = FullInt();   // keep no long buffers per thread
+    if (r5.Length() > 64) r5 = FullInt();
+}
+
 }  // namespace
 
 void DivideByPow10(FullInt& result, const FullInt& value, int exponent, RoundingMode mode)
@@ -276,7 +336,8 @@ void DivideByPow10(FullInt& result, const FullInt& value, int exponent, Rounding
     if (exponent > 19)
     {
         if (TryDivideByPow10Short(result, value, exponent, mode)) return;
-        if (exponent < Pow10Cached) Divide(result, value, Pow10Small(exponent), mode);
+        if (value.Length() >= ViaPow5FromWords && value.Length() < ViaPow5BelowWords) DivideByPow10ViaPow5(result, value, exponent, mode);
+        else if (exponent < Pow10Cached) Divide(result, value, Pow10Small(exponent), mode);
         else Divide(result, value, Pow10Big(exponent), mode);
         return;
     }

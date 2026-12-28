@@ -44,13 +44,14 @@ namespace FullNumerics.Tests
             }
         }
 
-        // a short quotient by 10^k (decided from the top words and bounds of 5^k) and the cases it
-        // must leave to the exact division: multiples and halves of 10^k, and one off them
+        // a short quotient by 10^k (decided from the top words and bounds of 5^k), the cases it must
+        // leave to the exact division (multiples and halves of 10^k, and one off them) and long
+        // quotients through (m >> k) / 5^k
         [TestMethod]
         public void DivideByPow10_ShortQuotient_AsReference()
         {
             var rnd = new Random(20261229);
-            foreach (int words in new[] { 1, 2, 3, 4, 6, 8, 16, 33, 64, 100, 101, 130, 200, 1000 })
+            foreach (int words in new[] { 1, 2, 3, 4, 6, 8, 16, 33, 63, 64, 100, 101, 130, 200, 1000 })
             {
                 for (int rep = 0; rep < (words >= 1000 ? 15 : words >= 100 ? 40 : 30); rep++)
                 {
@@ -64,6 +65,7 @@ namespace FullNumerics.Tests
                     int k = digits - rnd.Next(45);
                     if (rnd.Next(4) == 0) k = digits - rnd.Next(digits / 3 + 1);
                     if (rnd.Next(8) == 0) k = digits + rnd.Next(3);   // the quotient 0 or near it
+                    if (rnd.Next(3) == 0) k = 20 + rnd.Next(Math.Max(digits - 19, 1));   // a long quotient: (m >> k) / 5^k
                     if (k < 20) continue;
                     var p = BigInteger.Pow(10, k);
                     var baseV = BigInteger.Divide(m, p) * p;
