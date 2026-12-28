@@ -2091,6 +2091,9 @@ divided by FullInt's, so above 1 FullInt is faster, below 1 slower (0.05 = 20 ti
   10,000 words, 1.1 µs at 1024; slower than the exact path below about 512 words, as written (it
   allocates). It belongs in `DivideByPow10` (both signs: in C# FullDecimal cannot reach a negative
   mantissa's top words without copying it), so it went to the FullInt session for preview.4.
+  **Done in FullInt 70664bb (2026-12-28):** all but 7 digits 0.14-0.18 of libmpdec from 64 words
+  (118 ns against 18 ns at 10,000 words, was 16.5 µs), 0 mismatches; FullDecimal builds FullInt from
+  source, so it has it already (C++ 763,503 checks, C# 96 tests green).
 - **7 digits:** one pass dividing by a word, about 5 ns a word, twice libmpdec: for FullInt (the
   divisor is a constant: a reciprocal instead of `div`).
 - **Half the digits:** a real division of n words by n/2, inherent to the binary mantissa (libmpdec
