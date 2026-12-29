@@ -578,14 +578,17 @@ namespace FullNumerics
             eSc = (FullInt.One << (2 * j)) * (2 * eAll + 16);
         }
 
-        // sin's error from the versine: eu·2^W / (2·√(low·2^W)) + 2 units, √ from below in double when eu
-        // and the quotient fit (low ≥ 2^(W−20) here: |r| ≥ 2^(−9)), else exactly
+        // sin's error from the versine: eu·2^W / (2·√(low·2^W)) + 2 units, √ from below in double when the
+        // bound fits a long: low ≥ 2^(lb−1) gives √(2^W / low) < 2^((W − lb + 1) / 2 + 1/2), so eu·√(…)/2 stays
+        // below 2^61 when bits(eu) + (W − lb + 1) / 2 ≤ 61; else exactly. (Only the length of eu used to be
+        // checked: with 26-28 doublings at 3045-4226 digits the product passed 2^63, the cast gave a negative
+        // bound and sin's error was taken 8-128 times too small.)
         private const double Eps50 = 8.8817841970012523E-16;     // 2^−50
 
         private static FullInt VersineSinError(FullInt eu, FullInt low, int W)
         {
             long lb = low.GetBitLength();
-            if (eu.GetBitLength() <= 60 && W - lb <= 40)
+            if (W - lb <= 40 && eu.GetBitLength() + (W - lb + 1) / 2 <= 61)
             {
                 int sh = (int)Math.Max(0, lb - 62);
                 double ld = (double)(ulong)(low >> sh) * (1 - Eps50);      // low·2^(−sh), from below

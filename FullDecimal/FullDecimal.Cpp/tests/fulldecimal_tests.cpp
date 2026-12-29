@@ -696,6 +696,31 @@ static void AuditScenarios()
     Expect("RootN exact", Timed("M8b", [&] { return fullnumerics::RootN(fullnumerics::Pow(FullDecimal(2), 100000), 100000, 5, RoundingMode::HalfEven); }), "2", "M8");
 }
 
+// audit of 2026-12-29, K1: sin's error bound from the versine overflowed at 3045-4226 digits (C#
+// K1_SinTanAt3045To4226Digits): x just above asin(y) / atan(y), Down must give y and Up must not
+static void Audit2K1()
+{
+    using fullnumerics::RoundingMode;
+    FullDecimal ys[] = { fullnumerics::Pi(19) / FullDecimal(1000), fullnumerics::E(19) / FullDecimal(1000), FullDecimal::Parse("0.025") };
+    for (int d : { 3045, 3500, 4000, 4226 })
+        for (const FullDecimal& y : ys)
+        {
+            FullDecimal xs = fullnumerics::Asin(y, d + 25, RoundingMode::Ceiling);
+            FullDecimal xt = fullnumerics::Atan(y, d + 25, RoundingMode::Ceiling);
+            std::string at = std::to_string(d) + " " + y.ToString();
+            Check(fullnumerics::Sin(xs, d, RoundingMode::Down) == y, "K1 Sin Down " + at);
+            Check(fullnumerics::Sin(xs, d, RoundingMode::Up) != y, "K1 Sin Up " + at);
+            Check(fullnumerics::Tan(xt, d, RoundingMode::Down) == y, "K1 Tan Down " + at);
+            Check(fullnumerics::Tan(xt, d, RoundingMode::Up) != y, "K1 Tan Up " + at);
+        }
+    FullDecimal pi = fullnumerics::Pi(4300);
+    for (int d : { 3500, 4000 })
+    {
+        FullDecimal x = fullnumerics::Subtract(pi * FullDecimal::Parse("0.5"), fullnumerics::Asin(ys[0], d + 25, RoundingMode::Ceiling), d + 40, RoundingMode::Floor);
+        Check(fullnumerics::Cos(x, d, RoundingMode::Down) == ys[0], "K1 Cos Down " + std::to_string(d));
+    }
+}
+
 // stage 11e: Add / Subtract (equal scales) and Multiply write into result's buffer: a fresh result,
 // one that held a longer value, and result aliasing a, b or both, against the mantissas' arithmetic
 static void InPlace()
@@ -775,6 +800,7 @@ int main()
     Functions();
     Vectors9c();
     AuditScenarios();
+    Audit2K1();
     InPlace();
     RunFile("double", [](auto& f, auto& line) {
         double d = std::bit_cast<double>(std::stoull(f[1], nullptr, 16));

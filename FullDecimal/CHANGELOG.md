@@ -3,6 +3,15 @@
 The FullDecimal package (NuGet `FullDecimal`, C++ `FullDecimal::FullDecimal`, vcpkg port
 `fulldecimal`); its own versions, tags `fulldecimal-v<version>`. FullInt's changes: ../CHANGELOG.md.
 
+## Unreleased
+
+### Fixed
+
+- `Sin`, `Cos` and `Tan` at 3045 to 4226 digits could be one unit off in the last digit when the result
+  lay very close to a rounding boundary (Cos near π/2): the error bound of the versine doubling
+  overflowed a 64-bit integer and was taken 8 to 128 times too small. C# and C++; found by the audit
+  of 2026-12-29 (K1). Random arguments were not affected in practice (about 10^-21 a call).
+
 ## 0.1.0-preview.1
 
 The first preview, C# and C++: the arithmetic, rounding, the text of `decimal`, roots, powers, the

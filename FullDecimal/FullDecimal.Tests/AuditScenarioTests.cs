@@ -214,6 +214,33 @@ public class AuditScenarioTests
 #endif
     }
 
+    // audit of 2026-12-29, K1: sin's error bound from the versine overflowed a long at 3045-4226 digits
+    // (26-28 doublings), so Sin / Tan / Cos near π/2 lost a unit in the last digit on inputs close to a
+    // rounding boundary. x just above asin(y) or atan(y): Down must give y, Up must not
+    [TestMethod, Timeout(Limit)]
+    public void K1_SinTanAt3045To4226Digits()
+    {
+        var ys = new[] { FullDecimal.Pi(19) / 1000, FullDecimal.E(19) / 1000, D("0.025") };
+        foreach (int d in new[] { 3045, 3500, 4000, 4226 })
+            foreach (var y in ys)
+            {
+                var xs = FullDecimal.Asin(y, d + 25, RoundingMode.Ceiling);
+                var xt = FullDecimal.Atan(y, d + 25, RoundingMode.Ceiling);
+                Assert.AreEqual(y, FullDecimal.Sin(xs, d, RoundingMode.Down), $"Sin Down {d} {S(y)}");
+                Assert.AreNotEqual(y, FullDecimal.Sin(xs, d, RoundingMode.Up), $"Sin Up {d} {S(y)}");
+                Assert.AreEqual(y, FullDecimal.Tan(xt, d, RoundingMode.Down), $"Tan Down {d} {S(y)}");
+                Assert.AreNotEqual(y, FullDecimal.Tan(xt, d, RoundingMode.Up), $"Tan Up {d} {S(y)}");
+            }
+        // cos(π/2 − y) = sin y: the angle near π/2, its sine just above y once rounded up
+        var pi = FullDecimal.Pi(4300);
+        foreach (int d in new[] { 3500, 4000 })
+        {
+            var y = ys[0];
+            var x = FullDecimal.Subtract(pi * D("0.5"), FullDecimal.Asin(y, d + 25, RoundingMode.Ceiling), d + 40, RoundingMode.Floor);
+            Assert.AreEqual(y, FullDecimal.Cos(x, d, RoundingMode.Down), $"Cos Down {d}");
+        }
+    }
+
 #if NET8_0_OR_GREATER
     private static T GetE<T>() where T : System.Numerics.IFloatingPointConstants<T> => T.E;
     private static T GetPi<T>() where T : System.Numerics.IFloatingPointConstants<T> => T.Pi;

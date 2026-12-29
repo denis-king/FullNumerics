@@ -3066,11 +3066,12 @@ bool SinCosTan(Fn f, const FullDecimal& x, int64_t bits, FullInt& a, FullInt& e,
 }
 
 // sin's error from the versine (C# VersineSinError): eu 2^W / (2 sqrt(low 2^W)) + 2 units, the root from below
-// in double when eu and the quotient fit (low >= 2^(W-20) here: |r| >= 2^-9), else exactly
+// in double when the bound fits: bits(eu) + (W - lb + 1) / 2 <= 61 keeps eu sqrt(2^W / low) / 2 below 2^61
+// (only eu's length used to be checked: at 3045-4226 digits the product passed 2^63), else exactly
 FullInt VersineSinError(const FullInt& eu, const FullInt& low, int W)
 {
     int64_t lb = low.GetBitLength();
-    if (eu.GetBitLength() <= 60 && W - lb <= 40)
+    if (W - lb <= 40 && eu.GetBitLength() + (W - lb + 1) / 2 <= 61)
     {
         constexpr double eps = 0x1p-50;
         int sh = (int)std::max<int64_t>(0, lb - 62);
