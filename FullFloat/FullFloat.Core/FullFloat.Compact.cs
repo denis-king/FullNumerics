@@ -7,7 +7,6 @@ namespace FullNumerics
     // 128 bits, on machine words alone: no FullInt, no allocation. Each operation leaves a
     // normalized mantissa of 128 bits, a guard word and a sticky flag to RoundCompact, the one
     // place where the compact path rounds and checks the exponent range.
-    // The square root and the fused multiply-add still take the reference path.
     public readonly partial struct FullFloat
     {
         /// <summary>Test hook: every operation takes the reference path, so the two can be compared.</summary>
@@ -79,9 +78,9 @@ namespace FullNumerics
 
         // ---- multiplication ----
 
-        private static FullFloat MultiplyCompact(in FullFloat a, in FullFloat b, int bits, RoundingMode mode)
+        // the exact product of two compact mantissas as four words with the top bit set; returns its exponent
+        private static long Product(in FullFloat a, in FullFloat b, out ulong p3, out ulong p2, out ulong p1, out ulong p0)
         {
-            ulong p3, p2, p1, p0;
             if (a._lo == 0 && b._lo == 0)
             {
                 p3 = FullHelper.BigMul(a._hi, b._hi, out p2);
@@ -106,11 +105,14 @@ namespace FullNumerics
                 p3 += c2;
             }
             long e = (long)a._exp + b._exp;
-            if ((long)p3 < 0) e++;                                  // the product of two fractions of [1, 2) is in [1, 4)
-            else
-            {
-                p3 = (p3 << 1) | (p2 >> 63); p2 = (p2 << 1) | (p1 >> 63); p1 = (p1 << 1) | (p0 >> 63); p0 <<= 1;
-            }
+            if ((long)p3 < 0) return e + 1;                         // the product of two fractions of [1, 2) is in [1, 4)
+            p3 = (p3 << 1) | (p2 >> 63); p2 = (p2 << 1) | (p1 >> 63); p1 = (p1 << 1) | (p0 >> 63); p0 <<= 1;
+            return e;
+        }
+
+        private static FullFloat MultiplyCompact(in FullFloat a, in FullFloat b, int bits, RoundingMode mode)
+        {
+            long e = Product(a, b, out ulong p3, out ulong p2, out ulong p1, out ulong p0);
             return RoundCompact(a.Negative ^ b.Negative, p3, p2, p1, p0 != 0, e, bits, mode);
         }
 
@@ -253,6 +255,191 @@ namespace FullNumerics
                 }
             }
             return RoundCompact(a.Negative ^ b.Negative, q1, q0, guard, remainder, e, bits, mode);
+        }
+        // ---- square root ----
+
+        // floor(√(a1:a0)) for a1 >= 2^62 (the root is at least 2^63), and the remainder a - s²:
+        // at most 2s, so rh is 0 or 1
+        private static ulong SqrtRem128(ulong a1, ulong a0, out ulong rh, out ulong rl)
+        {
+            ulong s;
+            if (a1 == ulong.MaxValue) s = ulong.MaxValue;
+            else
+            {
+                // a seed from double (some 2^12 off), one Newton step, then the exact fix-up below
+                double x = Math.Sqrt(a1 * 18446744073709551616.0 + a0);
+                s = x >= 18446744073709551615.0 ? ulong.MaxValue : (ulong)x;
+                if (s <= a1) s = a1 + 1;                            // the quotient below must fit one word
+                ulong q = FullHelper.Div128(a1, a0, s, out _);
+                s = (s >> 1) + (q >> 1) + (s & q & 1);
+            }
+            while (true)
+            {
+                ulong ph = FullHelper.BigMul(s, s, out ulong pl);
+                if (ph > a1 || (ph == a1 && pl > a0)) { s--; continue; }
+                rl = a0 - pl;
+                rh = a1 - ph - (a0 < pl ? 1UL : 0UL);
+                ulong th = s >> 63, tl = s << 1;
+                if (rh > th || (rh == th && rl > tl)) { s++; continue; }
+                return s;
+            }
+        }
+
+        // x > 0, compact. The root of the four-word integer N = M·2^127 (even exponent) or M·2^128 (odd:
+        // 2M in [2, 4)) has 128 bits with the top one set; the next bit and "anything below" come from
+        // the remainder. The root of four words from the root of the top two and one division.
+        private static FullFloat SqrtCompact(in FullFloat x, int bits, RoundingMode mode)
+        {
+            ulong n3, n2, n1;
+            long e = x._exp;
+            if ((e & 1) == 0) { n3 = x._hi >> 1; n2 = (x._hi << 63) | (x._lo >> 1); n1 = x._lo << 63; }
+            else { n3 = x._hi; n2 = x._lo; n1 = 0; e--; }
+
+            ulong s1 = SqrtRem128(n3, n2, out ulong rh, out ulong rl);
+            // (r·2^64 + n1) / (2·s1) through a division by s1. r <= 2·s1: first r / s1 (0, 1 or 2)
+            ulong t = 0;
+            while (rh != 0 || rl >= s1)
+            {
+                rh -= rl < s1 ? 1UL : 0UL;
+                rl -= s1;
+                t++;
+            }
+            ulong ql = FullHelper.Div128(rl, n1, s1, out ulong ul);     // the quotient by s1 is t·2^64 + ql
+            ulong uh = 0;
+            if ((ql & 1) != 0)                                          // halving it: the odd bit goes back to the remainder
+            {
+                ul += s1;
+                if (ul < s1) uh = 1;
+            }
+            ulong q = (t << 63) | (ql >> 1);
+            if (t == 2)
+            {
+                // the quotient is 2^64 exactly: one less, 2·s1 more in the remainder
+                q = ulong.MaxValue;
+                ulong add = s1 << 1;
+                ul += add;
+                uh += (s1 >> 63) + (ul < add ? 1UL : 0UL);
+            }
+            // remainder = u·2^64 - q² (the lowest word of N is zero), in three words
+            ulong qh = FullHelper.BigMul(q, q, out ulong qlo);
+            ulong r0 = 0UL - qlo;
+            ulong borrow = qlo != 0 ? 1UL : 0UL;
+            ulong r1 = ul - qh - borrow;
+            borrow = ul < qh || (ul == qh && borrow != 0) ? 1UL : 0UL;
+            ulong r2 = uh - borrow;
+            ulong sh = s1, sl = q;
+            if (uh < borrow)
+            {
+                // negative: the root is one less and the remainder 2·root + 1 more (once is enough)
+                if (sl == 0) sh--;
+                sl--;
+                ulong a0 = (sl << 1) | 1, a1 = (sh << 1) | (sl >> 63), a2 = sh >> 63;
+                r0 += a0;
+                ulong c = r0 < a0 ? 1UL : 0UL;
+                r1 += a1;
+                ulong c1 = r1 < a1 ? 1UL : 0UL;
+                r1 += c;
+                c1 += r1 < c ? 1UL : 0UL;
+                r2 += a2 + c1;
+            }
+            // √N >= root + 1/2 exactly when the remainder is above the root (and then never a tie: N is an integer)
+            bool above = r2 != 0 || r1 > sh || (r1 == sh && r0 > sl);
+            return RoundCompact(false, sh, sl, above ? TopBit : 0, (r2 | r1 | r0) != 0, e >> 1, bits, mode);
+        }
+
+        // ---- fused multiply-add: ±(a·b) ± c with the signs given, all three compact ----
+
+        // The exact product has four words and c two, at any distance. Both go into a window of six
+        // words under the top of the larger one: what does not fit is far below the rounding position
+        // and becomes the sticky flag (as in AddCompact, with a borrow of one unit when subtracting).
+        private static FullFloat FmaCompact(bool np, in FullFloat a, in FullFloat b, bool nc, in FullFloat c, int bits, RoundingMode mode)
+        {
+            const int W = 6;
+            long ep = Product(a, b, out ulong p3, out ulong p2, out ulong p1, out ulong p0);
+            long ec = c._exp;
+            Span<ulong> x = stackalloc ulong[W];        // the larger magnitude, at the top
+            Span<ulong> y = stackalloc ulong[W];        // the smaller, shifted right
+            Span<ulong> small = stackalloc ulong[4];
+            x.Clear(); y.Clear();
+            bool productFirst = ep > ec || (ep == ec && (p3 > c._hi || (p3 == c._hi && (p2 > c._lo || (p2 == c._lo && (p1 | p0) != 0)))));
+            bool negative;
+            long e, d;
+            if (productFirst || (ep == ec && p3 == c._hi && p2 == c._lo))       // the product is larger, or they are equal
+            {
+                x[0] = p3; x[1] = p2; x[2] = p1; x[3] = p0;
+                small[0] = c._hi; small[1] = c._lo; small[2] = 0; small[3] = 0;
+                negative = np; e = ep; d = ep - ec;
+            }
+            else
+            {
+                x[0] = c._hi; x[1] = c._lo;
+                small[0] = p3; small[1] = p2; small[2] = p1; small[3] = p0;
+                negative = nc; e = ec; d = ec - ep;
+            }
+            bool sticky = false;
+            if (d >= 64 * W) sticky = true;             // the smaller term is not zero
+            else
+            {
+                int words = (int)(d >> 6), s = (int)(d & 63);
+                for (int i = 0; i < 4; i++)
+                {
+                    ulong w = small[i];
+                    int j = i + words;
+                    if (j < W) y[j] |= w >> s; else sticky |= w != 0;
+                    if (s != 0)
+                    {
+                        ulong low = w << (64 - s);
+                        if (j + 1 < W) y[j + 1] |= low; else sticky |= low != 0;
+                    }
+                }
+            }
+            if (np == nc)
+            {
+                ulong carry = 0;
+                for (int i = W - 1; i >= 0; i--)
+                {
+                    ulong t = x[i] + y[i];
+                    ulong c1 = t < x[i] ? 1UL : 0UL;
+                    t += carry;
+                    c1 += t < carry ? 1UL : 0UL;
+                    x[i] = t; carry = c1;
+                }
+                if (carry != 0)
+                {
+                    sticky |= (x[W - 1] & 1) != 0;
+                    for (int i = W - 1; i > 0; i--) x[i] = (x[i] >> 1) | (x[i - 1] << 63);
+                    x[0] = (x[0] >> 1) | TopBit;
+                    e++;
+                }
+            }
+            else
+            {
+                ulong borrow = sticky ? 1UL : 0UL;
+                for (int i = W - 1; i >= 0; i--)
+                {
+                    ulong t = x[i] - y[i];
+                    ulong b1 = x[i] < y[i] ? 1UL : 0UL;
+                    ulong u = t - borrow;
+                    b1 += t < borrow ? 1UL : 0UL;
+                    x[i] = u; borrow = b1;
+                }
+                int first = 0;
+                while (first < W && x[first] == 0) first++;
+                if (first == W) return MakeZero(ZeroSumSign(np, nc, mode), bits);       // exact cancellation (sticky is false)
+                if (first != 0)
+                {
+                    for (int i = 0; i < W; i++) x[i] = i + first < W ? x[i + first] : 0;
+                    e -= 64L * first;
+                }
+                int lz = FullHelper.LeadingZeroCount(x[0]);
+                if (lz != 0)
+                {
+                    for (int i = 0; i < W - 1; i++) x[i] = (x[i] << lz) | (x[i + 1] >> (64 - lz));
+                    x[W - 1] <<= lz;
+                    e -= lz;
+                }
+            }
+            return RoundCompact(negative, x[0], x[1], x[2], sticky || (x[3] | x[4] | x[5]) != 0, e, bits, mode);
         }
     }
 }

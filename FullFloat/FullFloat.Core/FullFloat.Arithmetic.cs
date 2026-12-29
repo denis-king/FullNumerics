@@ -177,6 +177,7 @@ namespace FullNumerics
                 return x.Negative ? MakeNaN(bits) : MakeInfinity(false, bits);
             }
             if (x.Negative) return MakeNaN(bits);
+            if (bits <= 128 && x._big == null && !ForceReferencePath) return SqrtCompact(x, bits, mode);
             FullInt i = x.Magnitude(out long e);
             if ((e & 1) != 0) { i <<= 1; e -= 1; }
             // an even shift that gives the root at least bits + 2 bits; the remainder is the sticky bit
@@ -215,6 +216,8 @@ namespace FullNumerics
             if (c.IsInfinityValue) return MakeInfinity(nc, bits);
             if (a.IsZeroValue || b.IsZeroValue)
                 return c.IsZeroValue ? MakeZero(ZeroSumSign(np, nc, mode), bits) : c.RoundTo(nc, bits, mode);
+            if (IsCompactCase(a, b, bits) && c._big == null)
+                return c.IsZeroValue ? MultiplyCompact(a, b, bits, mode) : FmaCompact(np, a, b, nc, c, bits, mode);
             FullInt ia = a.Magnitude(out long ea), ib = b.Magnitude(out long eb);
             FullInt ip = ia * ib;
             if (c.IsZeroValue) return FromExact(np, ip, ea + eb, false, bits, mode);

@@ -104,14 +104,90 @@ public class CompactTests
         }
     }
 
+    private static T Reference<T>(Func<T> f)
+    {
+        FullFloat.ForceReferencePath = true;
+        try { return f(); }
+        finally { FullFloat.ForceReferencePath = false; }
+    }
+
+    [TestMethod]
+    public void SquareRoot()
+    {
+        var rng = new Random(6);
+        for (int i = 0; i < 150000; i++)
+        {
+            FullFloat x = FullFloat.Abs(Operand(rng, rng.Next(-40, 41)));
+            if (rng.Next(5) == 0)                                                       // an exact square, or a hair off
+            {
+                FullFloat r = FullFloat.Abs(Operand(rng, rng.Next(-20, 21))).WithPrecision(rng.Next(1, 65), RoundingMode.Down);
+                x = FullFloat.Multiply(r, r, 128, RoundingMode.Down);
+                if (rng.Next(2) == 0) x = FullFloat.Add(x, FullFloat.FromParts(false, FullInt.One, x.Exponent - 127, 128), 128, rng.Next(2) == 0 ? RoundingMode.Up : RoundingMode.Down);
+                if (rng.Next(3) == 0) x = FullFloat.Subtract(x, FullFloat.FromParts(false, FullInt.One, x.Exponent - 127, 128), 128, RoundingMode.Down);
+            }
+            int bits = rng.Next(4) == 0 ? new[] { 1, 2, 63, 64, 65, 127, 128 }[rng.Next(7)] : rng.Next(1, 129);
+            RoundingMode mode = Modes[rng.Next(Modes.Length)];
+            FullFloat fast = FullFloat.Sqrt(x, bits, mode);
+            FullFloat slow = Reference(() => FullFloat.Sqrt(x, bits, mode));
+            if (VectorTests.Show(fast) != VectorTests.Show(slow) || fast.Precision != slow.Precision)
+                Assert.Fail($"sqrt {mode} {bits} bits: {x}: compact {fast}, reference {slow}");
+        }
+        // the ends of the range and of the mantissa
+        foreach (long e in new long[] { FullFloat.MaxExponent, FullFloat.MaxExponent - 1, FullFloat.MinExponent, FullFloat.MinExponent + 1, 0, 1 })
+            foreach (FullInt m in new[] { FullInt.One, (FullInt.One << 128) - 1, (FullInt.One << 64) - 1, (FullInt.One << 127) + 1, (FullInt.One << 128) - 2 })
+                foreach (RoundingMode mode in Modes)
+                    foreach (int bits in new[] { 1, 64, 127, 128 })
+                    {
+                        FullFloat x = FullFloat.FromParts(false, m, e - (m.GetBitLength() - 1), 128);
+                        Assert.AreEqual(VectorTests.Show(Reference(() => FullFloat.Sqrt(x, bits, mode))), VectorTests.Show(FullFloat.Sqrt(x, bits, mode)), $"{x} {mode} {bits}");
+                    }
+    }
+
+    [TestMethod]
+    public void FusedMultiplyAdd()
+    {
+        var rng = new Random(7);
+        int[] gaps = { 0, 1, -1, 2, -2, 63, 64, 65, 127, 128, 129, 130, 191, 192, 193, 255, 256, 257, 258, 319, 320, 321, 383, 384, 385, 386, 500, -63, -64, -65, -127, -128, -129, -130, -191, -192, -193, -255, -256, -257, -383, -384, -385, -500 };
+        for (int i = 0; i < 200000; i++)
+        {
+            FullFloat a = Operand(rng, rng.Next(-30, 31)), b = Operand(rng, rng.Next(-30, 31));
+            long ep = (long)a.Exponent + b.Exponent;
+            long gap = rng.Next(3) == 0 ? gaps[rng.Next(gaps.Length)] : rng.Next(-140, 141);
+            FullFloat c = Operand(rng, ep + gap);
+            int k = rng.Next(8);
+            if (k == 0) c = -FullFloat.Multiply(a, b, 128, RoundingMode.Down);                       // cancels the top of the product
+            else if (k == 1) c = -FullFloat.Multiply(a, b, 128, RoundingMode.Up);
+            else if (k == 2) c = -FullFloat.Multiply(a, b, rng.Next(1, 129), Modes[rng.Next(Modes.Length)]);
+            int bits = rng.Next(4) == 0 ? new[] { 1, 2, 63, 64, 65, 127, 128 }[rng.Next(7)] : rng.Next(1, 129);
+            RoundingMode mode = Modes[rng.Next(Modes.Length)];
+            FullFloat fast = FullFloat.FusedMultiplyAdd(a, b, c, bits, mode);
+            FullFloat slow = Reference(() => FullFloat.FusedMultiplyAdd(a, b, c, bits, mode));
+            if (VectorTests.Show(fast) != VectorTests.Show(slow) || fast.Precision != slow.Precision)
+                Assert.Fail($"fma {mode} {bits} bits: {a} , {b} , {c}: compact {fast}, reference {slow}");
+        }
+        // the ends of the range
+        for (int i = 0; i < 20000; i++)
+        {
+            bool top = rng.Next(2) == 0;
+            long ea = top ? 1 << 29 : -(1 << 29);
+            long target = (top ? FullFloat.MaxExponent : FullFloat.MinExponent) + rng.Next(-3, 3);
+            FullFloat a = Operand(rng, ea), b = Operand(rng, target - ea);
+            long ec = Math.Max(FullFloat.MinExponent, Math.Min(FullFloat.MaxExponent, target + rng.Next(-3, 4)));
+            FullFloat c = Operand(rng, ec);
+            int bits = rng.Next(3) == 0 ? rng.Next(1, 4) : rng.Next(1, 129);
+            RoundingMode mode = Modes[rng.Next(Modes.Length)];
+            Assert.AreEqual(VectorTests.Show(Reference(() => FullFloat.FusedMultiplyAdd(a, b, c, bits, mode))), VectorTests.Show(FullFloat.FusedMultiplyAdd(a, b, c, bits, mode)), $"{a} {b} {c} {mode} {bits}");
+        }
+    }
+
     [TestMethod]
     public void TheCompactPathAllocatesNothing()
     {
 #if NET8_0_OR_GREATER
         FullFloat a = (FullFloat)3, b = (FullFloat)7, r = a;
-        for (int i = 0; i < 1000; i++) r = (a * b + r) / b - a;                         // warm up
+        for (int i = 0; i < 1000; i++) r = FullFloat.Sqrt(FullFloat.FusedMultiplyAdd(a, b, FullFloat.Abs((a * b + r) / b - a)));   // warm up
         long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++) r = (a * b + r) / b - a;
+        for (int i = 0; i < 1000; i++) r = FullFloat.Sqrt(FullFloat.FusedMultiplyAdd(a, b, FullFloat.Abs((a * b + r) / b - a)));
         long after = GC.GetAllocatedBytesForCurrentThread();
         Assert.AreEqual(0L, after - before);
         Assert.IsTrue(FullFloat.IsFinite(r));
