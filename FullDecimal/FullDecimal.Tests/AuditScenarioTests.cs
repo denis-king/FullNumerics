@@ -241,6 +241,30 @@ public class AuditScenarioTests
         }
     }
 
+    // audit of 2026-12-29, K2: Ziv's precision limit counted only the digits asked for, so a long argument
+    // whose function value is close to a short decimal threw OverflowException; now the arguments' digits count
+    [TestMethod, Timeout(Limit)]
+    public void K2_LongArgumentsNearShortResults()
+    {
+        var h = RoundingMode.HalfEven;
+        Assert.AreEqual("-1.000000000000000000", S(Fast(() => FullDecimal.Cos(FullDecimal.Pi(3000)))));
+        Assert.AreEqual("1.000000000000000000", S(Fast(() => FullDecimal.Sin(FullDecimal.Pi(3000) * D("0.5")))));
+        Assert.AreEqual("1.000000000000000000E-1800", S(Fast(() => FullDecimal.Log(1 + D("1E-1800")))));
+        Assert.AreEqual("9.999999999999999999E-1801", S(Fast(() => FullDecimal.Log(1 + D("1E-1800"), 19, RoundingMode.Down))));
+        Assert.AreEqual("-1.000000000000000000E-1800", S(Fast(() => FullDecimal.Log(1 - D("1E-1800")))));
+        Assert.AreEqual("2.000000000000000000", S(Fast(() => FullDecimal.Exp(FullDecimal.Log(2, 1800, h)))));
+        Assert.AreEqual("1.000000000000000000", S(Fast(() => FullDecimal.Log(FullDecimal.Exp(1, 1800, h)))));
+        Assert.AreEqual("0.5000000000000000000", S(Fast(() => FullDecimal.Sin(FullDecimal.Asin(D("0.5"), 1800, h)))));
+        Assert.AreEqual("2.000000000000000000", S(Fast(() => FullDecimal.Tan(FullDecimal.Atan(2, 1800, h)))));
+        Assert.AreEqual("3.000000000000000000", S(Fast(() => FullDecimal.Pow(2, FullDecimal.Log2(3, 1800, h)))));
+        Assert.AreEqual("3.000000000000000000", S(Fast(() => FullDecimal.Log10(1000 + D("1E-2000")))));
+        Assert.AreEqual("2.000000000000000000", S(Fast(() => FullDecimal.Log(9 + D("1E-2000"), 3))));
+        Assert.AreEqual("2.000000000000000000E-2000", S(Fast(() => FullDecimal.Acosh(1 + D("2E-4000")))));
+        Assert.AreEqual("2.000000000000000000E-2000", S(Fast(() => FullDecimal.Acos(1 - D("2E-4000")))));
+        Assert.AreEqual("1.010000000000000000", S(Fast(() => FullDecimal.RootN(FullDecimal.Pow(D("1.01"), 2000, 2000), 2000))));
+        Assert.AreEqual("100.9999999999999999", S(Fast(() => FullDecimal.RootN(FullDecimal.Pow(101, 2000) - 1, 2000, 19, RoundingMode.Floor))));
+    }
+
 #if NET8_0_OR_GREATER
     private static T GetE<T>() where T : System.Numerics.IFloatingPointConstants<T> => T.E;
     private static T GetPi<T>() where T : System.Numerics.IFloatingPointConstants<T> => T.Pi;

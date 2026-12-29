@@ -1173,15 +1173,20 @@ void CheckBits(int64_t bits)
     if (bits > MaxWorkBits) throw std::overflow_error("FullDecimal: the function would need a working precision above the resource limit.");
 }
 
-// Ziv's next precision; undecided at 4x the start precision (+ 8192 bits): an unrecognized exact case,
-// std::overflow_error instead of growing forever (C# NextBits)
-int64_t NextBits(int64_t bits, int32_t digits)
+// Ziv's next precision; undecided at 4x the start precision of the digits plus the arguments' digits
+// (+ 8192 bits): an unrecognized exact case, std::overflow_error instead of growing forever (C# NextBits;
+// the arguments count since Cos(Pi(3000)) or Exp(Log(2, 1800)) legitimately need that much, audit K2)
+int64_t NextBits(int64_t bits, int32_t digits, int64_t argDigits)
 {
     int64_t next = bits + bits / 2 + 32;
-    if (next > std::min<int64_t>(MaxWorkBits, 4 * StartBits(digits) + 8192))
+    int64_t cap = 4 * (10 * (digits + argDigits) / 3 + 24) + 8192;
+    if (next > std::min<int64_t>(MaxWorkBits, cap))
         throw std::overflow_error("FullDecimal: the rounding could not be decided within the working precision limit.");
     return next;
 }
+
+// an argument's digits for NextBits, from the mantissa's bit length (cheap, a little above)
+int64_t ArgDigits(const FullDecimal& x) { return (int64_t)((double)x.Mantissa().GetBitLength() * 0.30103) + 1; }
 
 int BitLength64(int64_t v)
 {
@@ -2200,7 +2205,7 @@ FullDecimal ExpCore(const FullDecimal& x, int32_t digits, RoundingMode mode, int
         ExpFixed(ToFixed(x, bz), One(), bz, bits, p, e, w, k, burst);
         FullDecimal r;
         if (TryRoundInterval(p, e, w, digits, mode, k, r)) return r;
-        bits = NextBits(bits, digits);
+        bits = NextBits(bits, digits, ArgDigits(x));
     }
 }
 
@@ -2216,7 +2221,7 @@ FullDecimal LogCore(const FullDecimal& x, int32_t digits, RoundingMode mode, int
         LnFixed(x, bits + extra, a, e, w, newton);
         FullDecimal r;
         if (TryRoundInterval(a, e, w, digits, mode, 0, r)) return r;
-        bits = NextBits(bits, digits);
+        bits = NextBits(bits, digits, ArgDigits(x));
     }
 }
 
@@ -2237,7 +2242,7 @@ FullDecimal Log10Core(const FullDecimal& x, int32_t digits, RoundingMode mode)
         FullInt eq = (e + ((Abs(q) >> W) + One()) * FullInt(2)) / FullInt(2) + FullInt(2);
         FullDecimal r;
         if (TryRoundInterval(q, eq, w, digits, mode, 0, r)) return r;
-        bits = NextBits(bits, digits);
+        bits = NextBits(bits, digits, ArgDigits(x));
     }
 }
 
@@ -2276,7 +2281,7 @@ FullDecimal Log2Core(const FullDecimal& x, int32_t digits, RoundingMode mode)
         FullInt eq = (e + ((Abs(q) >> W) + One()) * FullInt(2)) * FullInt(3) / FullInt(2) + FullInt(2);
         FullDecimal r;
         if (TryRoundInterval(q, eq, w, digits, mode, 0, r)) return r;
-        bits = NextBits(bits, digits);
+        bits = NextBits(bits, digits, ArgDigits(x));
     }
 }
 
@@ -2420,7 +2425,7 @@ FullDecimal LogBaseCore(const FullDecimal& x, const FullDecimal& b, int32_t digi
             if (TryRoundInterval(q, eq, w, digits, mode, 0, r)) return r;
             if (round == 1 && TryExactLog(x, b, q, w, digits, mode, r)) return r;
         }
-        bits = NextBits(bits, digits);
+        bits = NextBits(bits, digits, ArgDigits(x) + ArgDigits(b));
     }
 }
 
@@ -2521,7 +2526,7 @@ bool PowZivTry(const FullDecimal& x, const FullDecimal& y, int32_t digits, Round
         ExpFixed(z, ez, w, bits, p, ep, wp, k);
         if (TryRoundInterval(p, ep, wp, digits, mode, k, result)) return true;
         if (--maxRounds == 0) return false;
-        bits = NextBits(bits, digits);
+        bits = NextBits(bits, digits, ArgDigits(x) + ArgDigits(y));
     }
 }
 
@@ -2716,7 +2721,7 @@ FullDecimal RootByLog(const FullDecimal& ax, int n, int32_t digits, RoundingMode
         ExpFixed(z, ez, w, bits, p, ep, wp, k);
         FullDecimal r;
         if (TryRoundInterval(negative ? -p : p, ep, wp, digits, mode, k, r)) return r;
-        bits = NextBits(bits, digits);
+        bits = NextBits(bits, digits, ArgDigits(ax));
     }
 }
 
@@ -2869,7 +2874,7 @@ FullDecimal PiCore(int32_t digits, RoundingMode mode, int halve, bool negative =
         FullInt p = PiFixed(bits);
         FullDecimal r;
         if (TryRoundInterval(negative ? -p : p, FullInt(2), bits + halve, digits, mode, 0, r)) return r;
-        bits = NextBits(bits, digits);
+        bits = NextBits(bits, digits, 0);
     }
 }
 
@@ -3370,7 +3375,7 @@ FullDecimal TrigCore(Fn f, const FullDecimal& x, int32_t digits, RoundingMode mo
         int64_t w, k;
         FullDecimal r;
         if (TrigFixed(f, x, bits, a, e, w, k) && TryRoundInterval(a, e, w, digits, mode, k, r)) return r;
-        bits = NextBits(bits, digits);
+        bits = NextBits(bits, digits, ArgDigits(x));
     }
 }
 
@@ -3416,7 +3421,7 @@ FullDecimal Atan2Core(const FullDecimal& y, const FullDecimal& x, int32_t digits
             FullInt q = w >= 0 ? (my << (int)w) / mx : (my >> (int)-w) / mx;
             FullDecimal r;
             if (TryRoundInterval(y.IsNegative() ? -q : q, FullInt(2), w, digits, mode, ds, r)) return r;
-            bits = NextBits(bits, digits);
+            bits = NextBits(bits, digits, ArgDigits(y) + ArgDigits(x));
         }
     }
     while (true)
@@ -3452,7 +3457,7 @@ FullDecimal Atan2Core(const FullDecimal& y, const FullDecimal& x, int32_t digits
             FullDecimal r;
             if (TryRoundInterval(a, e, w, digits, mode, 0, r)) return r;
         }
-        bits = NextBits(bits, digits);
+        bits = NextBits(bits, digits, ArgDigits(y) + ArgDigits(x));
     }
 }
 

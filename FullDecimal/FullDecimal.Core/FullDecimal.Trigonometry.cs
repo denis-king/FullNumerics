@@ -278,7 +278,7 @@ namespace FullNumerics
             {
                 if (TrigFixed(f, in x, bits, out FullInt a, out FullInt e, out long w, out long k) &&
                     TryRoundInterval(a, e, w, digits, mode, k, out FullDecimal r)) return r;
-                bits = NextBits(bits, digits);
+                bits = NextBits(bits, digits, ArgDigits(in x));
             }
         }
 
@@ -383,7 +383,7 @@ namespace FullNumerics
             {
                 FullInt p = PiFixed(bits);
                 if (TryRoundInterval(negative ? -p : p, (FullInt)2, bits + halve, digits, mode, 0, out FullDecimal r)) return r;
-                bits = NextBits(bits, digits);
+                bits = NextBits(bits, digits, 0);
             }
         }
 
@@ -705,7 +705,7 @@ namespace FullNumerics
                     FullInt q = w >= 0 ? (my << (int)w) / mx : (my >> (int)-w) / mx;
                     // q·2^(−w) ≤ my/mx < (q + 1)·2^(−w); θ moves it below by under q·2^(−bits−10) < 1 unit
                     if (TryRoundInterval(y.IsNegative ? -q : q, (FullInt)2, w, digits, mode, ds, out FullDecimal r)) return r;
-                    bits = NextBits(bits, digits);
+                    bits = NextBits(bits, digits, ArgDigits(in y) + ArgDigits(in x));
                 }
             }
             while (true)
@@ -747,7 +747,7 @@ namespace FullNumerics
                     if (y.IsNegative) a = -a;
                     if (TryRoundInterval(a, e, w, digits, mode, 0, out FullDecimal r)) return r;
                 }
-                bits = NextBits(bits, digits);
+                bits = NextBits(bits, digits, ArgDigits(in y) + ArgDigits(in x));
             }
         }
 

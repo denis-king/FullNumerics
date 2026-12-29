@@ -41,16 +41,22 @@ namespace FullNumerics
         private static void ThrowWorkBits() =>
             throw new OverflowException("FullDecimal: the function would need a working precision above the resource limit.");
 
-        // Ziv's next precision. A rounding that is not decided at 4× the start precision (plus 8192
-        // bits) means an exact case that was not recognized: OverflowException instead of growing
-        // forever (a true hard case needs that many extra digits with probability about 10^(−2500))
-        private static long NextBits(long bits, int digits)
+        // Ziv's next precision. A rounding that is not decided at 4× the start precision of the digits asked
+        // for plus the arguments' own digits (plus 8192 bits) means an exact case that was not recognized:
+        // OverflowException instead of growing forever. The arguments count because a long argument can
+        // legitimately need that much: Cos(Pi(3000)) is −1 + 10^(−6000)-ish, Exp(Log(2, 1800)) is 2·(1 + 10^(−1800))
+        // (audit of 2026-12-29, K2: the limit from digits alone threw on such inputs)
+        private static long NextBits(long bits, int digits, long argDigits)
         {
             long next = bits + bits / 2 + 32;
-            if (next > Math.Min(MaxWorkBits, 4 * StartBits(digits) + 8192))
+            long cap = 4 * (10 * (digits + argDigits) / 3 + 24) + 8192;
+            if (next > Math.Min(MaxWorkBits, cap))
                 throw new OverflowException("FullDecimal: the rounding could not be decided within the working precision limit.");
             return next;
         }
+
+        // an argument's digits for NextBits, from the mantissa's bit length (cheap, a little above)
+        private static long ArgDigits(in FullDecimal x) => x._big is null ? 29 : (long)(x._big.GetBitLength() * 0.30103) + 1;
 
         // ================================================================ public API
 
@@ -195,7 +201,7 @@ namespace FullNumerics
                 FullInt z = ToFixed(in x, bz);
                 ExpFixed(z, FullInt.One, bz, bits, burst, out FullInt p, out FullInt e, out long w, out long k);
                 if (TryRoundInterval(p, e, w, digits, mode, k, out FullDecimal r)) return r;
-                bits = NextBits(bits, digits);
+                bits = NextBits(bits, digits, ArgDigits(in x));
             }
         }
 
@@ -310,7 +316,7 @@ namespace FullNumerics
             {
                 LnFixed(in x, bits + extra, out FullInt a, out FullInt e, out long w, newton);
                 if (TryRoundInterval(a, e, w, digits, mode, 0, out FullDecimal r)) return r;
-                bits = NextBits(bits, digits);
+                bits = NextBits(bits, digits, ArgDigits(in x));
             }
         }
 
@@ -329,7 +335,7 @@ namespace FullNumerics
                 // q = a / l with l ≥ 2: (E + |q|·El) / l + the truncation, El = 2
                 FullInt eq = (e + ((FullInt.Abs(q) >> W) + 1) * 2) / 2 + 2;
                 if (TryRoundInterval(q, eq, w, digits, mode, 0, out FullDecimal r)) return r;
-                bits = NextBits(bits, digits);
+                bits = NextBits(bits, digits, ArgDigits(in x));
             }
         }
 
@@ -347,7 +353,7 @@ namespace FullNumerics
                 // l = ln2 > 2/3: (E + |q|·El) · 3/2 + the truncation
                 FullInt eq = (e + ((FullInt.Abs(q) >> W) + 1) * 2) * 3 / 2 + 2;
                 if (TryRoundInterval(q, eq, w, digits, mode, 0, out FullDecimal r)) return r;
-                bits = NextBits(bits, digits);
+                bits = NextBits(bits, digits, ArgDigits(in x));
             }
         }
 
@@ -403,7 +409,7 @@ namespace FullNumerics
                     if (TryRoundInterval(q, eq, w, digits, mode, 0, out FullDecimal r)) return r;
                     if (round == 1 && TryExactLog(in x, in b, q, w, digits, mode, out r)) return r;
                 }
-                bits = NextBits(bits, digits);
+                bits = NextBits(bits, digits, ArgDigits(in x) + ArgDigits(in b));
             }
         }
 
@@ -1078,7 +1084,7 @@ namespace FullNumerics
                 ExpFixed(z, ez, w, bits, out FullInt p, out FullInt ep, out long wp, out long k);
                 if (TryRoundInterval(p, ep, wp, digits, mode, k, out result)) return true;
                 if (--maxRounds == 0) return false;
-                bits = NextBits(bits, digits);
+                bits = NextBits(bits, digits, ArgDigits(in x) + ArgDigits(in y));
             }
         }
 

@@ -11,6 +11,10 @@ The FullDecimal package (NuGet `FullDecimal`, C++ `FullDecimal::FullDecimal`, vc
   lay very close to a rounding boundary (Cos near π/2): the error bound of the versine doubling
   overflowed a 64-bit integer and was taken 8 to 128 times too small. C# and C++; found by the audit
   of 2026-12-29 (K1). Random arguments were not affected in practice (about 10^-21 a call).
+- The functions threw `OverflowException` ("the rounding could not be decided within the working
+  precision limit") on long arguments whose value is close to a short decimal: `Cos(Pi(3000))`,
+  `Exp(Log(2, 1800))`, `Log(1 + 1E-1800)`, `RootN(Pow(1.01, 2000, 2000), 2000)`. The working precision
+  limit counted only the digits asked for; it now counts the arguments' digits too (audit K2). C# and C++.
 
 ## 0.1.0-preview.1
 

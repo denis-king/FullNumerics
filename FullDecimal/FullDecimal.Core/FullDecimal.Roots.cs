@@ -266,7 +266,7 @@ namespace FullNumerics
                 FullInt z = a / n, ez = e / n + 2;
                 ExpFixed(z, ez, w, bits, out FullInt p, out FullInt ep, out long wp, out long k);
                 if (TryRoundInterval(negative ? -p : p, ep, wp, digits, mode, k, out FullDecimal r)) return r;
-                bits = NextBits(bits, digits);
+                bits = NextBits(bits, digits, ArgDigits(in ax));
             }
         }
 

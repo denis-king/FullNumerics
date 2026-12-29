@@ -721,6 +721,31 @@ static void Audit2K1()
     }
 }
 
+// audit of 2026-12-29, K2: Ziv's precision limit now counts the arguments' digits (C# K2_LongArgumentsNearShortResults)
+static void Audit2K2()
+{
+    using fullnumerics::RoundingMode;
+    auto P = [](const std::string& t) { return FullDecimal::Parse(t); };
+    RoundingMode h = RoundingMode::HalfEven;
+    FullDecimal one(1);
+    Expect("Cos(Pi(3000))", Timed("K2a", [&] { return fullnumerics::Cos(fullnumerics::Pi(3000)); }), "-1.000000000000000000", "K2");
+    Expect("Sin(Pi(3000)/2)", Timed("K2b", [&] { return fullnumerics::Sin(fullnumerics::Pi(3000) * P("0.5")); }), "1.000000000000000000", "K2");
+    Expect("Log(1+1E-1800)", Timed("K2c", [&] { return fullnumerics::Log(one + P("1E-1800")); }), "1.000000000000000000E-1800", "K2");
+    Expect("Log(1+1E-1800) Down", Timed("K2d", [&] { return fullnumerics::Log(one + P("1E-1800"), 19, RoundingMode::Down); }), "9.999999999999999999E-1801", "K2");
+    Expect("Log(1-1E-1800)", Timed("K2e", [&] { return fullnumerics::Log(one - P("1E-1800")); }), "-1.000000000000000000E-1800", "K2");
+    Expect("Exp(Log(2,1800))", Timed("K2f", [&] { return fullnumerics::Exp(fullnumerics::Log(FullDecimal(2), 1800, h)); }), "2.000000000000000000", "K2");
+    Expect("Log(Exp(1,1800))", Timed("K2g", [&] { return fullnumerics::Log(fullnumerics::Exp(one, 1800, h)); }), "1.000000000000000000", "K2");
+    Expect("Sin(Asin(0.5,1800))", Timed("K2h", [&] { return fullnumerics::Sin(fullnumerics::Asin(P("0.5"), 1800, h)); }), "0.5000000000000000000", "K2");
+    Expect("Tan(Atan(2,1800))", Timed("K2i", [&] { return fullnumerics::Tan(fullnumerics::Atan(FullDecimal(2), 1800, h)); }), "2.000000000000000000", "K2");
+    Expect("Pow(2,Log2(3,1800))", Timed("K2j", [&] { return fullnumerics::Pow(FullDecimal(2), fullnumerics::Log2(FullDecimal(3), 1800, h)); }), "3.000000000000000000", "K2");
+    Expect("Log10(1000+1E-2000)", Timed("K2k", [&] { return fullnumerics::Log10(FullDecimal(1000) + P("1E-2000")); }), "3.000000000000000000", "K2");
+    Expect("Log(9+1E-2000,3)", Timed("K2l", [&] { return fullnumerics::Log(FullDecimal(9) + P("1E-2000"), FullDecimal(3)); }), "2.000000000000000000", "K2");
+    Expect("Acosh(1+2E-4000)", Timed("K2m", [&] { return fullnumerics::Acosh(one + P("2E-4000")); }), "2.000000000000000000E-2000", "K2");
+    Expect("Acos(1-2E-4000)", Timed("K2n", [&] { return fullnumerics::Acos(one - P("2E-4000")); }), "2.000000000000000000E-2000", "K2");
+    Expect("RootN(1.01^2000)", Timed("K2o", [&] { return fullnumerics::RootN(fullnumerics::Pow(P("1.01"), 2000, 2000), 2000); }), "1.010000000000000000", "K2");
+    Expect("RootN(101^2000-1) Floor", Timed("K2p", [&] { return fullnumerics::RootN(fullnumerics::Pow(FullDecimal(101), 2000) - one, 2000, 19, RoundingMode::Floor); }), "100.9999999999999999", "K2");
+}
+
 // stage 11e: Add / Subtract (equal scales) and Multiply write into result's buffer: a fresh result,
 // one that held a longer value, and result aliasing a, b or both, against the mantissas' arithmetic
 static void InPlace()
@@ -801,6 +826,7 @@ int main()
     Vectors9c();
     AuditScenarios();
     Audit2K1();
+    Audit2K2();
     InPlace();
     RunFile("double", [](auto& f, auto& line) {
         double d = std::bit_cast<double>(std::stoull(f[1], nullptr, 16));
