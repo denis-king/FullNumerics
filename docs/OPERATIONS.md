@@ -16,6 +16,7 @@ The public surface of `FullNumerics.FullInt` (C#). The engine, the cores and the
 - **Text follows .NET 10's `BigInteger` on every target framework** (.NET 8's and .NET Framework's differ in places): `"B"` is the fewest bits of two's complement (`"011"` is 3, `"1"` is −1; .NET 8 pads negative values to 32-bit words), `AllowBinarySpecifier` parses, and a space stands for a no-break group separator (fr-FR). One difference to .NET 10: `AllowBinarySpecifier` with a style other than white space throws `ArgumentException`, as `AllowHexSpecifier` does and as `int.Parse` (.NET 10's `BigInteger` ignores the other styles there).
 - **A custom format** (`"#,##0"`, `"0000"`) is formatted by `BigInteger` itself (a conversion first): the result is the same, the speed `BigInteger`'s.
 - **No size limit of its own.** `BigInteger` of .NET 9+ throws `OverflowException` past about 2³¹ bits; `FullInt` builds any value the memory holds (`1 << int.MaxValue`, `Pow(2, int.MaxValue)`: 256 MB). The limits are the array's (about 2³¹ words, 2³⁷ bits) and the memory (`OutOfMemoryException`); a caller's buffer that is too short (`TryFormat`, `TryWriteBytes`) gives `false`; a result whose length does not fit those counts gives `OverflowException`.
+- **`Divide(a, b, 0)` with the literal 0 does not compile** (CS0121): 0 converts both to `RoundingMode` and to `FullInt`. Write the mode by name (`RoundingMode.HalfEven`).
 - **Bit counts of negative values** (`LeadingZeroCount`, `PopCount` of a negative value, `>>>`, the rotations) work on 64-bit words, `BigInteger`'s on 32-bit ones; every arithmetic result is the same.
 
 ## Construction
@@ -44,14 +45,14 @@ The public surface of `FullNumerics.FullInt` (C#). The engine, the cores and the
 | `FullInt.Add(a, b)`, `Subtract`, `Multiply`, `Divide`, `Remainder` | As the operators (`BigInteger`'s static forms) |
 | `FullInt.Pow(a, n)` | `n ≥ 0` (`int`); `ArgumentOutOfRangeException` otherwise |
 | `-a`, `+a`, `FullInt.Negate(a)`, `FullInt.Abs(a)`, `FullInt.CopySign(a, sign)` | A new value each time (a zero `sign` counts as positive) |
-| `FullInt.Log(a)`, `Log(a, base)`, `Log10(a)` | A `double`, approximate, as `BigInteger`: NaN for a negative value, −∞ for 0 |
+| `FullInt.Log(a)`, `Log(a, base)`, `Log10(a)` | A `double`, approximate: .NET 8's `BigInteger` to the bit (`Log(2^k, 2)` is always exactly k; C++: the same formula with `std::log`); NaN for a negative value, −∞ for 0 |
 | `++a`, `--a` | A new value |
 
 Every operator allocates a new result. Zero is never negative.
 
 ### In place (GMP style)
 
-`FullInt.Add(result, a, b)`, `Subtract`, `Multiply`, `Divide`, `Remainder`, `ShiftLeft`, `ShiftRight`, `And`, `Or`, `Xor`: `result = a op b`, reusing `result`'s storage when it is long enough (no allocation in a loop). `result` may be `a` or `b`. Storage shared with another object (a copy, an operator's result) is never written.
+`FullInt.Add(result, a, b)`, `Subtract`, `Multiply`, `Divide`, `Remainder`, `ShiftLeft`, `ShiftRight`, `And`, `Or`, `Xor`: `result = a op b`, reusing `result`'s storage when it is long enough (no allocation in a loop; the exceptions are below). `result` may be `a` or `b`. Storage shared with another object (a copy, an operator's result) is never written.
 
 | Member | Semantics |
 |---|---|
@@ -61,7 +62,14 @@ Every operator allocates a new result. Zero is never negative.
 
 C++: the same, with `DivRem(&quotient, a, d)` / `DivRem(nullptr, a, d)`; a signed `w` or `d` (`Multiply(r, a, -5)`) is not turned into 2^64 − |w|: a negative factor takes the general product, a negative divisor throws `std::out_of_range`.
 
-`Divide`, `Remainder` and `DivRem` work in stack or pooled buffers and write the results last: with results long enough from before they allocate nothing (.NET; C++ always wrote into the results).
+`Divide`, `Remainder` and `DivRem` work in stack or pooled buffers and write the results last: with results long enough from before they allocate nothing up to a few hundred words.
+
+What still allocates in .NET:
+- `Multiply`, `Divide`, `Remainder` and `DivRem` of long numbers (from hundreds of words; on the managed core the divisions earlier): the working memory of the fast algorithms;
+- `Multiply` with `result` among the operands: a new array for the product;
+- a right shift of a negative value, and `And` / `Or` / `Xor` with a negative operand: the ordinary operation;
+- a shift in place (`result` is `value`) from 24 words where there are no 256-bit vectors (ARM64, .NET Framework);
+- `MultiplyByPow10` / `DivideByPow10` by more than 10^19 with a product of more than 64 words.
 
 ## Bitwise operations
 
@@ -152,11 +160,11 @@ The same semantics with C++ conventions: value type (copies are deep, moves are 
 |---|---|
 | `GreatestCommonDivisor(a, b)` | At least 0, as `BigInteger`; `GreatestCommonDivisor(0, 0)` is 0. Binary on one word, Lehmer's algorithm on longer numbers (cofactors from the top 62 bits; from three words 62-bit ones in two halves of algorithm L on the top 128 bits); from 384 words the half gcd first: the steps from the top half of the bits, recursively, applied by matrix products (to the low parts only: the top parts are reduced already) |
 | `LeastCommonMultiple(a, b)` | At least 0; 0 when either is 0 |
-| `ExtendedGcd(a, b)` | `(Gcd, X, Y)` with a·X + b·Y = Gcd, Gcd at least 0 (C++: x and y out parameters). Canonical: for b ≠ 0, X in (−m/2, m/2] with m = \|b\| / Gcd; for b = 0, X = sign(a), Y = 0. From 112 words the half gcd, its matrices applied to the cofactor as well; then the half gcd's leaf to the gcd (Lehmer's passes on words, Knuth's algorithm L; Euclid on words at the end, its steps gathered), the column x needs kept as magnitudes; Y from an exact division at the end; one word: Euclid on words |
+| `ExtendedGcd(a, b)` | `(Gcd, X, Y)` with a·X + b·Y = Gcd, Gcd at least 0 (C++: x and y out parameters). Canonical: for b ≠ 0, X in (−m/2, m/2] with m = \|b\| / Gcd; for b = 0, X = sign(a), Y = 0. From 192 words the half gcd, its matrices applied to the cofactor as well; then, and below 192 from the start, Lehmer's passes with the cofactors on words to the gcd (Knuth's algorithm L; Euclid on words at the end, its steps gathered), the column x needs kept as magnitudes; Y from an exact division at the end; one word: Euclid on words |
 | `ModInverse(value, modulus)`, `TryModInverse(value, modulus, out x)` | x in [0, \|modulus\|) with value·x ≡ 1; modulus ±1: 0. No inverse: `ArithmeticException` / false (C++: `std::domain_error` / false); modulus 0: `DivideByZeroException` |
 | `JacobiSymbol(a, n)` | −1, 0 or 1; `ArgumentOutOfRangeException` unless n is odd and positive (C++: `std::out_of_range`). Along Euclid's remainder sequence (n, a mod n), the symbol followed by the residues mod 8 of each pair (they follow from the quotients alone); the gcd's Lehmer passes, every quotient made sure from the top bits by interval bounds (two halves a pass from three words); from 384 words the half gcd first, the symbol followed along its Euclidean steps by the residues mod 8; on words once n fits in one |
 | `IsProbablePrime(x)`, `IsProbablePrime(x, rounds)` | False below 2. Baillie-PSW: trial division by the primes below 1000, a strong test to base 2, a strong Lucas test with Selfridge's parameters (in Montgomery form for moduli as short as ModPow's one-pass loop); no composite is known to pass. Below 2⁶⁴ exact: Miller-Rabin to the seven bases that decide every word. `rounds` adds strong tests to bases from a generator seeded by the value (deterministic, the same in C# and C++) |
-| `NextProbablePrime(x)` | The smallest probable prime above x (2 for x < 2). The residues modulo the primes below 1000 moved along by the step: the test runs only on candidates without a small factor |
+| `NextProbablePrime(x)` | The smallest probable prime above x (2 for x < 2). A window of candidates sieved by the small primes (below 1000 up to 128 bits, then below 32 times the bit length, at most 2^16): the test runs only on candidates without a small factor |
 | `Factorial(n)`, `Binomial(n, k)` | n! (`ArgumentOutOfRangeException` for n < 0) and C(n, k) (0 for k < 0 or k > n; n ≥ 0, any size): balanced product trees over words packed while the product fits; n! with its factors 2 taken out and put back by one shift |
 | `IntegerSqrt(x)`, `IntegerSqrtRem(x)` | ⌊√x⌋; with the remainder x − root² as a `(Root, Remainder)` tuple (C++: an out parameter). `ArgumentOutOfRangeException` for x < 0. Zimmermann's recursive square root split by words: the value shifted by an even number of bits to 2k words with the top word at least β/4, the parts and sums copies of words (one division of a half by a quarter and one square of a quarter a level); up to 128 bits the double's root with exact corrections |
 | `IntegerRoot(x, n)`, `IntegerRootRem(x, n)` | The n-th root truncated toward zero (a negative x for an odd n), with the remainder x − rootⁿ (the sign of x). `ArgumentOutOfRangeException` for n ≤ 0 or an even root of a negative x. Newton from above with precision doubling (the root of the top part, shifted up) |
@@ -189,6 +197,6 @@ Not taken (later, if asked): `powm_sec` (constant time, a promise for cryptograp
 
 ## Planned
 
-The number theory of 1.0 is complete (the table above). The fractional versions (`Sqrt`, `RootN`, `Exp`, ...) belong to the planned FullDecimal.
+The number theory of 1.0 is complete (the table above). The fractional versions (`Sqrt`, `RootN`, `Exp`, ...) belong to [FullDecimal](../FullDecimal/README.md).
 
 Later: `TryFormat` without the string in between; UTF-8 parsing / formatting of its own.

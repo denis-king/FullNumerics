@@ -6,6 +6,34 @@ Release. Within a section: **Breaking changes** first (before 1.0.0 allowed in a
 it only in a new major version, an API first marked `[Obsolete]` in a minor one), then Added,
 Changed, Fixed, and a line for each of .NET and C++ ("no changes" when it has none).
 
+## 1.0.0-preview.4
+
+In progress: the changes on master since 1.0.0-preview.3.
+
+### Breaking changes
+
+- .NET: `Divide(result, ...)` and `Remainder(result, ...)` name their operands `dividend` and `divisor`, as the other overloads (were `left`, `right`): only calls with named arguments change.
+- C++: a `RoundingMode` out of range throws `std::out_of_range` (was `std::invalid_argument`), as every other argument out of range.
+
+### Changed
+
+- `Pow` of ±2^j, `SetBit` and `FlipBit` build results past 2^31 bits (they threw `OverflowException`); the limit is the array's, 2^37 bits.
+- .NET: shifts, `And`, `Or`, `Xor` and `DivideByPow2` with the result among the operands work in the result's own array (each call made a new one): `x <<= 13` and back in place 1.5-2x as fast from 8 words, `DivideByPow2` of a negative value 4x and more. Shifts from 24 words only with 256-bit vectors.
+
+- `DivideByPow10` with a short quotient (from 100 words, C# and C++): the quotient found from the top words of the value and of 5^k alone, 10^k never built whole; the last power is kept per thread. 10 000 words down to 7 digits: C++ 8.9 µs -> 0.14, .NET 12.6 -> 0.18. The results are the same.
+- `DivideByPow10` with a long quotient (64 to 8191 words, C# and C++) as (|value| >> k) / 5^k, a divisor about 30 % shorter than 10^k: 1.1-1.4x as fast in C++, 1.05-1.5x in .NET. The results are the same.
+
+### Fixed
+
+- .NET: a 32-bit process without the native library (Windows x86 without `FullIntOperations_win_x86.dll`, `browser-wasm` / Blazor) runs on the managed core. 1.0.0-preview.3 threw `DllNotFoundException` or `TypeInitializationException` on most operations (its "Known issues").
+- `Log` and `Log10`: `BigInteger`'s results to the bit (C++: its formula). 1.0.0-preview.3 gave 0.9999999999999999 for `Log10(10)` and 1.9999999999999998 for `Log10(100)`. `Log(2^k, 2)` stays exactly k.
+- Zero times a power: `0 << n` and `MultiplyByPow10(0, n)` return at once (they built the shifted words or the power: 0.5 s for n = 30 000 000).
+- .NET: `GetByteCount` and `ToByteArray` of a value past 2^31 bytes throw `OverflowException` (the count wrapped around).
+- .NET: `Parse` with a format whose negative and positive signs are the same text reads a positive number, as `BigInteger`.
+- `DivideByPow10`: an exception in the middle (out of memory) no longer leaves half-made bounds in the thread's cache.
+- `ExtendedGcd`: the cofactor buffers grow when a pass needs more than the estimate (never seen; C++ would have written past the end).
+- Memory kept for good: the C++ per-thread buffers of the GCDs only up to 1024 words, the sieve of `IsPerfectPower` only up to 1 MB.
+
 ## 1.0.0-preview.3
 
 The third preview: the API settled for 1.0. Number theory in both languages (GCD and the extended
@@ -35,6 +63,10 @@ remainder by a word on long numbers 1.5x (Zen 3) to 3x (Xeon); `IsPerfectPower` 
 4-6x; `GetDecimalDigitCount` 1.5-4x on average (GMP's `mpz_sizeinbase` is an estimate that may be
 one too large, ours is exact); on ARM64 most new functions 1.1-1.8x (`IsPerfectPower` ahead up to
 256 words, the product by a word level from 16; their speed work so far is x64's).
+
+### Known issues
+
+- .NET, a 32-bit process without the native library: most operations throw `DllNotFoundException` or `TypeInitializationException` (Windows x86 when `FullIntOperations_win_x86.dll` is not next to the program; `browser-wasm` / Blazor). FullDecimal 0.1.0-preview.1, which runs on this version, has the same. Until 1.0.0-preview.4, set in the environment before the first operation: on Windows x86 `FULLINT_FORCE_MANAGED=1`, in the browser `FULLINT_CPU=baseline`.
 
 ### Breaking changes
 

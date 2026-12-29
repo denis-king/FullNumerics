@@ -70,19 +70,19 @@ Karatsuba and the Toom levels are written in the upper layer (C# / C++) over the
 | Operation | Algorithm |
 |---|---|
 | GCD | **Lehmer's** passes with 62-bit cofactors gathered in two halves; from 384 words the **half gcd** (recursion on the top half of the bits, the matrices applied to the low parts only) |
-| Extended GCD, modular inverse | the same passes with the cofactors followed; from 112 words the half gcd's matrices; the canonical pair (\|x\| <= \|b\| / 2g) |
+| Extended GCD, modular inverse | the same passes with the cofactors followed; from 192 words the half gcd's matrices; the canonical pair (\|x\| <= \|b\| / 2g) |
 | Jacobi symbol | along Euclid's remainder sequence with the sign from the residues mod 8 (a 1024-entry table), the gcd's passes with sure quotients; from 384 words through the half gcd |
-| ModPow | Montgomery form + **sliding window**: up to 22 words (x64) one pass a word in assembly (`MontMul`), beyond from whole products (REDC); even moduli by the plain way |
+| ModPow | Montgomery form + **sliding window**: up to 23 words in .NET and 21 in C++ (x64) one pass a word in assembly (`MontMul`), beyond from whole products (REDC); even moduli by the plain way |
 | Integer square root | Zimmermann's recursive square root (*Modern Computer Arithmetic*, alg. 1.12) split by words |
 | n-th root, perfect powers | Newton from above with precision doubling; `IsPerfectPower` tries prime exponents restricted by small-prime multiplicities |
 | Primality | trial division, then **Baillie–PSW** (strong test to base 2, the strong Lucas test in Montgomery form), optionally more random bases |
-| Rounded division, powers of 10 | the truncated quotient moved by the mode (2·\|r\| against \|d\|); 10^k = 2^k·5^k, cached below 1024, the last longer one kept; a quotient 0 seen from the bit length |
+| Rounded division, powers of 10 | the truncated quotient moved by the mode (2·\|r\| against \|d\|); 10^k = 2^k·5^k, cached below 1024, the last longer one kept; a quotient 0 seen from the bit length; from 100 words a short quotient from the top words and bounds on 5^k, from 64 words a long one as (\|m\| >> k) / 5^k |
 
 ## Planned algorithms
 
 | Operation | Algorithm |
 |---|---|
-| Parallel products (opt-in) | Above about 100k bits, the top-level Toom subproducts or the NTT transforms on several threads |
+| Parallel products (opt-in) | From about 4096 words (an experiment's figure), the top-level Toom subproducts or the NTT transforms on several threads |
 | Loop variants per CPU | two or three shapes of the basecase product and the division pass, the tuner choosing |
 
 ## Correctness strategy

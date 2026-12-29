@@ -6,6 +6,8 @@ Fast arbitrary-precision integers for .NET and C++. In .NET, `FullInt` is an alt
 
 > **Status: preview before 1.0.** The current preview is `1.0.0-preview.3` ([what changed](CHANGELOG.md), [speed against preview.2 and GMP](docs/benchmarks/2026-12-26-preview3.md)): the [NuGet package](https://www.nuget.org/packages/FullInt) and the C++ library ([release archives](https://github.com/denis-king/FullNumerics/releases), a vcpkg registry). The API is settled for 1.0: this preview made the breaking changes planned before 1.0 (see the CHANGELOG's "Breaking changes"). It is tested against `BigInteger` and, in C++, against GMP. For C++ start at [FullInt.Cpp](FullInt.Cpp/README.md).
 
+Decimal numbers on the same engine: [FullDecimal](FullDecimal/README.md), in this repository (`0.1.0-preview.1`: [NuGet](https://www.nuget.org/packages/FullDecimal), C++).
+
 ## Why not BigInteger
 
 `BigInteger` is fine for small numbers and slow for big ones:
@@ -162,6 +164,8 @@ FullInt.Asm/         assembly kernels: Sources/x64, Sources/x86 (NASM), Sources/
 FullInt.AsmForNet/   MSBuild glue: builds the native library and copies it next to the outputs
 FullInt.Cpp/         the C++ library (CMake), its tests and benchmarks against GMP
 FullInt.Tests/       MSTest: differential tests against BigInteger
+FullDecimal/         the decimal type on FullInt: .NET, C++, tests, benchmarks
+FullFloat/           the binary float on FullInt, in progress
 FullInt.Benchmarks/  benchmarks: against BigInteger (cross), asm A/B (ab.ps1), BenchmarkDotNet suites
 pack/                the NuGet package: build script, .targets, package README, consumer test
 docker/              Linux x64 / ARM64 / ARMv7 test images
@@ -179,6 +183,8 @@ docs/                documentation
 | [ALGORITHMS.md](docs/ALGORITHMS.md) | Algorithms, complexity, thresholds |
 | [TUNING.md](docs/TUNING.md) | Tuning the thresholds to the CPU: the tuner, the profile |
 | [PLATFORMS.md](docs/PLATFORMS.md) | ABIs, toolchains, ARM64, ARMv7, NuGet packaging |
+| [FULLDECIMAL_OPERATIONS.md](docs/FULLDECIMAL_OPERATIONS.md), [FULLDECIMAL_DESIGN.md](docs/FULLDECIMAL_DESIGN.md) | FullDecimal: its operations, its design |
+| [FULLFLOAT_DESIGN.md](docs/FULLFLOAT_DESIGN.md) | FullFloat: the design |
 | [HISTORY.md](docs/HISTORY.md) | From byte arithmetic to the race with GMP |
 | [benchmarks/](docs/benchmarks/) | Measurements |
 
@@ -186,16 +192,16 @@ docs/                documentation
 
 - **Done:** `1.0.0-preview.1` on NuGet, the C++ release archives, a vcpkg registry in this repository; `1.0.0-preview.2`: per-CPU tuning of the thresholds and kernel versions (in the background too), and the speed work of December (division, `Parse`, `ToString`, products; [docs/benchmarks/2026-12-18-preview2.md](docs/benchmarks/2026-12-18-preview2.md)).
 - **`1.0.0-preview.3`:** the API settled for 1.0 - number theory (`GreatestCommonDivisor`, `ExtendedGcd`, `ModInverse`, `ModPow` with an assembly Montgomery kernel, integer roots, Baillie-PSW primality, Jacobi, the half gcd), GMP's other integer functions, the bit operations, the decimal-scaling primitives for FullDecimal, the fixes of the December audit; NativeAOT checked in CI; the repository renamed FullNumerics ([docs/benchmarks/2026-12-26-preview3.md](docs/benchmarks/2026-12-26-preview3.md)).
+- **FullDecimal `0.1.0-preview.1`:** NuGet, C++ archives, the vcpkg port `fulldecimal`.
 - **Next previews:**
   - the new functions at GMP's speed: GCD, the extended GCD, Jacobi and the roots at 16-256 words, the remainder by a word on long numbers, `IsPerfectPower` on long numbers, `ModPow` at 32-64 words, `Factorial`; and on ARM64;
   - opt-in multithreading of long numbers - the NTT product, `ToString` / `Parse`, product trees, the prime search (an experiment: it pays from about 4096 words; the race against GMP stays single-threaded);
-  - primitives for a big float (designed first, with FullFloat);
+  - primitives for a big float: operations on spans of words, for FullFloat ([design](docs/FULLFLOAT_DESIGN.md));
   - kernels in several loop shapes per hot path, the tuner choosing among them on each CPU (what GMP built for one CPU still has over us);
   - closing the ARM64 gaps to GMP;
   - .NET native kernels on macOS (Apple Silicon) and Windows ARM64.
 - **1.0:** the stable release; the port in vcpkg's own catalog after that.
-- **FullDecimal** (in this repository): its first preview right after FullInt's `1.0.0-preview.3`.
-- **Later:** FullFloat, the big float on those primitives.
+- **FullFloat** (in this repository, in progress): the big binary float on those primitives.
 
 ## License
 

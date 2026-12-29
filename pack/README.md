@@ -87,6 +87,8 @@ If the native library cannot be loaded, the managed core takes over silently. `F
 
 **NativeAOT and trimming.** The `net8.0` build is trim-safe and AOT-compatible (no trimming or AOT warnings). An application published with `PublishAot=true` takes the native library of its runtime identifier from the package, as any other build does; CI publishes a test application that way on `win-x64` and `linux-x64` and runs it. What to expect: NativeAOT starts in about 2 ms and is at full speed from the first call; in a long-running process the JIT is faster on short operations (it compiles for the CPU at hand and folds the settings picked at start-up into the code), so there `ReadyToRun` (fast start, the JIT later) is the better choice.
 
+Decimal numbers on the same engine: [FullDecimal](https://www.nuget.org/packages/FullDecimal).
+
 Source, documentation and benchmarks: <https://github.com/denis-king/FullNumerics>. The operations: <https://github.com/denis-king/FullNumerics/blob/master/docs/OPERATIONS.md>; tuning: <https://github.com/denis-king/FullNumerics/blob/master/docs/TUNING.md>; every change: <https://github.com/denis-king/FullNumerics/blob/master/CHANGELOG.md>
 
 License: MIT, Copyright (c) 2026 Denys Omelianenko.

@@ -32,7 +32,7 @@ Tested on Windows: .NET 8 x64 (asm and managed), .NET Framework 4.8 x64 (asm and
 | `linux-arm64` | AArch64 asm (`Sources/arm64`, GNU syntax) + portable C++ kernels for the rest | gcc / clang (`enable_language(ASM)`) | ✅ C++ library: every baseline kernel in AArch64 asm plus the NTT on NEON; tested natively (Galaxy S21+ Cortex-X1, Oracle Ampere A1 Neoverse-N1) against the C++ kernels and GMP. C#: the 64-bit core through `libFullIntOperations_linux_arm64.so` (the same entry names; `Fullint64CpuFeatures` 0, so the baseline entries; `X86Names.s` gives the x86 versions' names) |
 | `osx-arm64` (Apple Silicon) | AArch64 asm | `clang` | ❌ not started |
 | `win-arm64` | AArch64 asm | `clang --target=aarch64-pc-windows-msvc` or `armasm64` | ❌ not started |
-| `win-x86` | x86 (32-bit) asm, a port of the x64 kernels (`Sources/x86`) | NASM `-f win32 --prefix _` + MSVC `link.exe` (`Hostx64\x86`) | ✅ all kernels; built next to win-x64 |
+| `win-x86` | x86 (32-bit) asm, a port of the x64 kernels (`Sources/x86`) | NASM `-f win32 --prefix _` + MSVC `link.exe` (`Hostx64\x86`) | ✅ every kernel except the newest x64-only ones (below); built next to win-x64. Without the DLL the managed core runs (1.0.0-preview.3 threw there: set `FULLINT_FORCE_MANAGED=1`) |
 | `linux-arm` (ARMv7, armhf) | ARMv7 asm (`Sources/arm32`, GNU syntax, ARM state, `umaal`): every kernel the engines use | gcc (`cc -shared -nostdlib`) → `libFullIntOperations_linux_arm.so`; the C++ library adds `CppGeneric.s` (jumps to the portable kernels) | ✅ C# (145 tests) and C++ (kernels against the portable ones, the library against GMP), natively on Neoverse-N1 in AArch32 (an armhf container on the cloud machine) |
 | `linux-musl-*`, `ios-*`, `android-*`, others | managed fallback | — | ✅ complete (all tests pass on it) |
 | `browser-wasm` | managed fallback (a 32-bit process) | — | ✅ from the version after 1.0.0-preview.3, checked in Chrome against `BigInteger`; CI runs the tests in a 32-bit process without the native library, the same path. 1.0.0-preview.3 throws `DllNotFoundException` in a type initializer on most operations: set `FULLINT_CPU=baseline` in the environment before the first one |
@@ -61,7 +61,7 @@ Measured there (2026-11-27, [the report](benchmarks/2026-11-27-arm32.md)). C++ a
 ## x86 (32-bit Windows)
 
 `Sources/x86` ports the x64 kernels to 32-bit registers, cdecl, keeping the algorithms (the newest
-x64-only ones - `FftAdx`, `ToomLsh`, `MontMul` - run as C# / C++ code in a 32-bit process): the same three runs
+x64-only ones - `FftAdx`, `ToomLsh`, `MontMul`, `MontMulSmall`, and the AVX2 shifts - run as C# / C++ code in a 32-bit process): the same three runs
 in Add/Sub, the same columns and column bounds in Mult, the same window, digit estimate (q_min / q_max +
 interpolation) and corrections in Div, base 10^19 in the decimal conversions. What is 64-bit on x64 is built
 from 32-bit operations: a 64-bit word is two dwords (low first); `mul r64` is four `mul r32`; `div r64` is

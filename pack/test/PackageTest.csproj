@@ -6,7 +6,7 @@
     <TargetFrameworks>net8.0;net48</TargetFrameworks>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
-    <FullIntVersion Condition="'$(FullIntVersion)' == ''">1.0.0-preview.3</FullIntVersion>
+    <FullIntVersion Condition="'$(FullIntVersion)' == ''">1.0.0-preview.4</FullIntVersion>
   </PropertyGroup>
   <!-- -p:Aot=true: the .NET 8 build published as NativeAOT (dotnet publish -r <rid>): the package in an
        application compiled ahead of time - trimmed, no JIT, the native core beside the executable -->
