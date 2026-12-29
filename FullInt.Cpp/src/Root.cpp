@@ -137,8 +137,9 @@ std::shared_ptr<const std::vector<bool>> Sieve(int64_t upTo)
     for (size_t i = 2; i * i < n; i++)
         if (!c[i])
             for (size_t j = i * i; j < n; j += i) c[j] = true;
-    sieve = std::make_shared<const std::vector<bool>>(std::move(c));
-    return sieve;
+    auto made = std::make_shared<const std::vector<bool>>(std::move(c));
+    if (n <= (size_t(1) << 23)) sieve = made;   // a megabyte; a longer one is not kept
+    return made;
 }
 
 constexpr uint64_t M61 = (1ull << 61) - 1;   // a prime: the candidates' check

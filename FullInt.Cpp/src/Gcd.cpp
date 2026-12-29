@@ -44,6 +44,7 @@ namespace
 constexpr uint64_t Limit = 1ull << 62;   // the cofactors stay below it
 
 using Words = std::vector<uint64_t>;
+constexpr size_t GcdKeptWords = 1024;   // the per-thread buffers are kept up to this length
 
 uint64_t GcdWords(uint64_t a, uint64_t b)
 {
@@ -1050,12 +1051,6 @@ void HalfDown(FullInt& a, FullInt& b)
 
 }  // namespace
 
-// The extended gcd below the half gcd: the gcd's Lehmer passes (62-bit cofactors, two halves
-// from GcdDoubleFrom words), each applied to the cofactors as well - xu·A ≡ u, xv·A ≡ v (mod B)
-// hold through any unimodular step, so a pass need not be an exact Euclidean one (as the half
-// gcd's leaf must): u' = ±(a·u - b·v) gives xu' = ±(a·xu - b·xv), the same sign. A large
-// quotient: one division. v of one word: one division by it, then Euclid on words, its
-// cofactors (m0, m1) with m0·u + m1·v = g combined into x. u >= v > 0; returns g, x its cofactor.
 namespace
 {
 // r = a·x + b·y, or a·x - b·y (sub; negated when negative - the return), over n words of x and y
@@ -1121,6 +1116,12 @@ void CofRow(const Cof& x, const Cof& y, uint64_t p, uint64_t q, bool flip, Cof& 
 }
 }  // namespace
 
+static size_t Grow(size_t size, Cof& a, Cof& b, Cof& c, Cof& d)
+{
+    for (Cof* x : { &a, &b, &c, &d }) x->w.resize(size, 0);
+    return size;
+}
+
 // The extended gcd below the half gcd: the gcd's Lehmer passes (62-bit cofactors, two halves
 // from GcdDoubleFrom words), each applied to the cofactors as well - xu·A ≡ u, xv·A ≡ v (mod B)
 // hold through any unimodular step, so a pass need not be an exact Euclidean one (as the half
@@ -1130,16 +1131,23 @@ void CofRow(const Cof& x, const Cof& y, uint64_t p, uint64_t q, bool flip, Cof& 
 // x. u >= v > 0; returns g, x its cofactor.
 FullInt detail::ExtendedLehmer(const FullInt& U, const FullInt& V, FullInt xu0, FullInt xv0, FullInt& x)
 {
-    // the buffers: one set a thread, reused (no allocation once long enough)
-    thread_local Words u, v, t1, t2;
-    thread_local Cof xu, xv, c1, c2;
+    // the buffers: one set a thread, reused (no allocation once long enough); for long numbers
+    // buffers of the call, so a thread does not keep them
+    struct Buffers { Words u, v, t1, t2; Cof xu, xv, c1, c2; };
+    thread_local Buffers kept;
     int nu, nv;
     size_t n = std::max(U.Length(), V.Length()) + 1;
+    Buffers own;
+    Buffers& buffers = n <= GcdKeptWords ? kept : own;
+    Words &u = buffers.u, &v = buffers.v, &t1 = buffers.t1, &t2 = buffers.t2;
+    Cof &xu = buffers.xu, &xv = buffers.xv, &c1 = buffers.c1, &c2 = buffers.c2;
     Fill(u, n, U, nu);
     Fill(v, n, V, nv);
     t1.assign(n, 0);
     t2.assign(n, 0);
-    // the cofactors grow to at most |B| / g: their words now plus u's
+    // the cofactors grow to at most |B| / g: their words now plus u's. That bound is proved for
+    // exact Euclidean steps; a pass here may be off by one in a quotient, so the length is checked
+    // before each write (in 4.9 million passes the spare never fell below 4 words)
     size_t m = std::max(xu0.Length(), xv0.Length()) + (size_t)nu + 3;
     xu.From(xu0, m);
     xv.From(xv0, m);
@@ -1162,6 +1170,7 @@ FullInt detail::ExtendedLehmer(const FullInt& U, const FullInt& V, FullInt xu0, 
                 bool swap = Compare(t1, n1, t2, n2) < 0;
                 if (swap ? Compare(t2, n2, u, nu) < 0 : Compare(t1, n1, u, nu) < 0)   // progress
                 {
+                    if ((size_t)std::max(xu.n, xv.n) >= m) m = Grow(m + 8, xu, xv, c1, c2);
                     CofRow(xu, xv, a, b, (neg & 1) != 0, c1);   // ±(a·xu - b·xv)
                     CofRow(xv, xu, d, c, (neg & 2) != 0, c2);   // ±(d·xv - c·xu)
                     if (swap)
@@ -1187,6 +1196,7 @@ FullInt detail::ExtendedLehmer(const FullInt& U, const FullInt& V, FullInt xu0, 
             std::swap(u, v);
             nu = nv;
             std::swap(xu, xv);
+            if (nx.Length() > m) m = Grow(nx.Length() + 8, xu, xv, c1, c2);
             xv.From(nx, m);
             if (rr.IsZero())
             {
@@ -1257,9 +1267,14 @@ FullInt GreatestCommonDivisor(const FullInt& left, const FullInt& right)
     }
     if (left.Length() == 1 && right.Length() == 1) return FullInt(GcdWords(left.Words()[0], right.Words()[0]));
     // u, v, t1, t2 trade places: one length (a word to spare); the buffers one set a thread, reused
-    thread_local Words u, v, t1, t2;
+    // (long numbers: the call's own, so a thread does not keep them)
+    struct Buffers { Words u, v, t1, t2; };
+    thread_local Buffers kept;
     int nu, nv;
     size_t n = std::max(left.Length(), right.Length()) + 1;
+    Buffers own;
+    Buffers& buffers = n <= GcdKeptWords ? kept : own;
+    Words &u = buffers.u, &v = buffers.v, &t1 = buffers.t1, &t2 = buffers.t2;
     Fill(u, n, left, nu);
     Fill(v, n, right, nv);
     if (Compare(u, nu, v, nv) < 0)

@@ -735,6 +735,15 @@ FullInt detail::FullIntEngine::mult(const FullInt& value1, const FullInt& value2
     return r;
 }
 
+// 2^exponent; std::overflow_error past 2^37 bits (C#: an array's length)
+static FullInt PowerOfTwo(int64_t exponent)
+{
+    if (exponent >> 6 >= INT32_MAX - 64) throw std::overflow_error("FullInt: the result has more than 2^37 bits");
+    std::vector<uint64_t> w((size_t)(exponent >> 6) + 1);
+    w[0] = uint64_t(1) << (exponent & 63);
+    return FullInt::FromWords(w, WordOrder::MostSignificantFirst);
+}
+
 FullInt detail::FullIntEngine::pow(const FullInt& value1, const FullInt& value2)
 {
     // integer power is undefined for negative exponents (same as BigInteger.Pow)
@@ -753,8 +762,7 @@ FullInt detail::FullIntEngine::pow(const FullInt& value1, const FullInt& value2)
     {
         CSpan ew = value2.Words();
         int64_t e = ew.empty() ? 0 : (int64_t)ew[ew.size() - 1];
-        if (bit != 0 && e > INT32_MAX / bit) throw std::overflow_error("FullInt: the power has more than INT32_MAX bits");
-        FullInt r = shiftLeft(FullInt(1), (int)(bit * e));
+        FullInt r = PowerOfTwo(bit != 0 && e > INT64_MAX / bit ? INT64_MAX : bit * e);
         return value1.neg_ && (e & 1) ? negate(r) : r;
     }
 
@@ -1025,6 +1033,7 @@ FullInt detail::FullIntEngine::shiftLeftGeneral(const FullInt& value, int shift)
     if (shift == INT32_MIN) return value.IsZero() ? FullInt() : shiftRight(shiftRight(value, INT32_MAX), 1);
     if (shift < 0) return shiftRight(value, -shift);
 
+    if (value.IsZero()) return FullInt();   // no words for the shift
     CSpan a = value.Words();
     uint32_t n = (uint32_t)a.size() + (uint32_t)shift / 64 + 1;
     FullInt r;
@@ -1598,17 +1607,16 @@ double Log(const FullInt& value, double baseValue)
     if (value.IsNegative() || baseValue == 1.0) return std::numeric_limits<double>::quiet_NaN();
     if (baseValue == std::numeric_limits<double>::infinity()) return value.IsOne() ? 0.0 : std::numeric_limits<double>::quiet_NaN();
     if (baseValue == 0.0 && !value.IsOne()) return std::numeric_limits<double>::quiet_NaN();
-    int64_t scale;
-    int64_t top = MagnitudeTop63Sticky(value.Words(), scale);   // value ~ top · 2^scale
-    if (top == 0) return std::log(0.0) / std::log(baseValue);
-    // log2 first, as e + log2(m) with m = top / 2^e in [1, 2]: exact for a power of two, so
-    // Log(2^63, 2) is 63, not 63.00000000000001
-    const double ln2 = std::log(2.0);
-    int e = 63;
-    while (!((uint64_t)top >> e)) e--;
-    double m = (double)top / (double)(1ull << e);
-    double log2 = (double)(scale + e) + std::log(m) / ln2;
-    return log2 / (std::log(baseValue) / ln2);
+    // as C# (BigInteger's formula): Log(2^k, 2) is k; to 31 bits the value itself, else its top 64
+    // bits x with value ~ x · 2^(bits - 64)
+    if (baseValue == 2.0 && value.IsPowerOfTwo()) return (double)(value.GetBitLength() - 1);
+    CSpan w = value.Words();
+    int64_t bits = (int64_t)w.size() * 64 - (w[0] == 0 ? 64 : std::countl_zero(w[0]));
+    if (bits <= 31) return std::log((double)w[0]) / std::log(baseValue);
+    int lz = std::countl_zero(w[0]);
+    uint64_t x = w[0] << lz;
+    if (lz != 0 && w.size() > 1) x |= w[1] >> (64 - lz);
+    return std::log((double)x) / std::log(baseValue) + (double)(bits - 64) / (std::log(baseValue) / std::log(2.0));
 }
 
 int64_t Log2(const FullInt& value)
@@ -1638,8 +1646,7 @@ FullInt WithBit(const FullInt& value, int64_t index, int to)
 {
     bool bit = TestBit(value, index);
     if ((to == 1 && bit) || (to == 0 && !bit)) return value;
-    if (index >= INT32_MAX) throw std::overflow_error("FullInt: the result has more than INT32_MAX bits");
-    FullInt p = FullInt(1) << (int)index;
+    FullInt p = PowerOfTwo(index);
     return bit ? value - p : value + p;
 }
 }  // namespace

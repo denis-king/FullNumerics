@@ -353,8 +353,9 @@ namespace FullNumerics
             while (hi > lo && IsWhite(s[hi - 1])) hi--;
             bool negative = false;
             string neg = info.NegativeSign, pos = info.PositiveSign;
-            if (neg.Length > 0 && s.Slice(lo, hi - lo).StartsWith(neg.AsSpan(), StringComparison.Ordinal)) { negative = true; lo += neg.Length; }
-            else if (pos.Length > 0 && s.Slice(lo, hi - lo).StartsWith(pos.AsSpan(), StringComparison.Ordinal)) lo += pos.Length;
+            // the positive sign first, as BigInteger (a format may have the same text for both)
+            if (pos.Length > 0 && s.Slice(lo, hi - lo).StartsWith(pos.AsSpan(), StringComparison.Ordinal)) lo += pos.Length;
+            else if (neg.Length > 0 && s.Slice(lo, hi - lo).StartsWith(neg.AsSpan(), StringComparison.Ordinal)) { negative = true; lo += neg.Length; }
             if (lo >= hi) return false;
             var digits = s.Slice(lo, hi - lo);
             for (int i = 0; i < digits.Length; i++)

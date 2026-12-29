@@ -519,6 +519,13 @@ namespace FullNumerics
             }
         }
 
+        private static int Grow(int size, Cof a, Cof b, Cof c, Cof d)
+        {
+            Array.Resize(ref a.W, size); Array.Resize(ref b.W, size);
+            Array.Resize(ref c.W, size); Array.Resize(ref d.W, size);
+            return size;
+        }
+
         // The extended gcd below the half gcd: the gcd's Lehmer passes (62-bit cofactors, two halves
         // from DoubleFrom words), each applied to the cofactors as well - xu·A ≡ u, xv·A ≡ v (mod B)
         // hold through any unimodular step, so a pass need not be an exact Euclidean one (as the half
@@ -536,7 +543,9 @@ namespace FullNumerics
             Array.Resize(ref v, n);
             var t1 = new ulong[n];
             var t2 = new ulong[n];
-            // the cofactors grow to at most |B| / g: their words now plus u's
+            // the cofactors grow to at most |B| / g: their words now plus u's. That bound is proved for
+            // exact Euclidean steps; a pass here may be off by one in a quotient, so the length is checked
+            // before each write (in 4.9 million passes the spare never fell below 4 words)
             int m = Math.Max(xu0.GetWordCount(), xv0.GetWordCount()) + nu + 3;
             Cof xu = new Cof(xu0, m), xv = new Cof(xv0, m), c1 = new Cof(new FullInt(0), m), c2 = new Cof(new FullInt(0), m);
             while (nv > 1)
@@ -554,6 +563,7 @@ namespace FullNumerics
                         bool swap = Compare(t1, n1, t2, n2) < 0;
                         if (swap ? Compare(t2, n2, u, nu) < 0 : Compare(t1, n1, u, nu) < 0)   // progress
                         {
+                            if (Math.Max(xu.N, xv.N) >= m) m = Grow(m + 8, xu, xv, c1, c2);
                             c1.Row(xu, xv, a, b, (neg & 1) != 0);   // ±(a·xu - b·xv)
                             c2.Row(xv, xu, d, c, (neg & 2) != 0);   // ±(d·xv - c·xu)
                             if (swap)
@@ -579,6 +589,7 @@ namespace FullNumerics
                     var nx = xu.Value() - qq * xv.Value();
                     Swap(ref u, ref v);
                     nu = nv;
+                    if (nx.GetWordCount() > m) m = Grow(nx.GetWordCount() + 8, xu, xv, c1, c2);
                     (xu, xv) = (xv, new Cof(nx, m));
                     if (rr.IsZero)
                     {

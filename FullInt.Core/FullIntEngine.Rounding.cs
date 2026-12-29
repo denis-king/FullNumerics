@@ -101,6 +101,7 @@ namespace FullNumerics
         {
             CheckExponent(exponent);
             if (exponent <= 19) { multWordInto(result, value, FullInt.SmallPow10[exponent]); return; }
+            if (value.IsZero) { WriteWord(result, 0, false); return; }   // no power built
             // (value·5^k)·2^k: the multiplier a third shorter than 10^k, the shift last (linear) -
             // shifted first, value took k/64 zero low words into the product (2 words · 10^2000:
             // 1.34 µs -> 0.13); the product into the scratch, the shift into result (it may be value)
@@ -239,8 +240,7 @@ namespace FullNumerics
         private void pow5Bounds(ShortQuotientScratch c, int k, long w)
         {
             if (c.K == k && c.W >= w) return;
-            c.K = k;
-            c.W = w;
+            c.K = -1;   // the key last: an exception below must not leave half-made bounds under it
             // two powerings, one cut down and one cut up at every step
             WriteWord(c.Lo, 1, false);
             WriteWord(c.Hi, 1, false);
@@ -264,6 +264,8 @@ namespace FullNumerics
                 }
             }
             c.S = s;
+            c.W = w;
+            c.K = k;
         }
 
         private bool tryDivideByPow10Short(FullInt result, FullInt value, int k, RoundingMode mode)
@@ -320,12 +322,8 @@ namespace FullNumerics
             bool inexact = exponent > 0 && Below(exponent);
             int half = !inexact ? 0 : Bit(exponent - 1) ? (Below(exponent - 1) ? 1 : 0) : -1;
             bool odd = Bit(exponent);
-            if (negative)
-            {
-                shiftRightInto(result, FullInt.Abs(value), exponent);
-                addInto(result, Zero0, result, negate2: true);   // 0 - |value| >> exponent
-            }
-            else shiftRightInto(result, value, exponent);
+            shiftRightWords(result, FullHelper.DeleteZeros(w), w, exponent);   // the magnitude, then value's sign
+            result.SetResult(negative);
             if (inexact && RoundAway(mode, negative, half, odd)) StepAway(result, negative);
         }
 

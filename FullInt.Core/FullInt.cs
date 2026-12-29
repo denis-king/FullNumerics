@@ -259,7 +259,10 @@ namespace FullNumerics
             ulong w = _value[top];
             int bytes = 8;
             while (bytes > 1 && (w >> ((bytes - 1) * 8)) == 0) bytes--;
-            return (_value.Length - 1 - top) * 8 + bytes;
+            long count = (_value.Length - 1 - top) * 8L + bytes;
+            // a byte more for the sign may follow
+            if (count >= int.MaxValue) throw new OverflowException("The value has more bytes than an array can hold.");
+            return (int)count;
         }
 
         /// <summary>The number of bytes <see cref="ToByteArray(bool, bool)"/> returns.</summary>
@@ -541,8 +544,8 @@ namespace FullNumerics
         public static void Or(FullInt result, FullInt left, FullInt right) { ThrowIfNull(result, nameof(result)); ThrowIfNull(left, nameof(left)); ThrowIfNull(right, nameof(right)); _engine.bitwiseInto(result, 1, left, right); }
         public static void Xor(FullInt result, FullInt left, FullInt right) { ThrowIfNull(result, nameof(result)); ThrowIfNull(left, nameof(left)); ThrowIfNull(right, nameof(right)); _engine.bitwiseInto(result, 2, left, right); }
         // truncating, as / and % (the quotient has the sign of left · right, the remainder the sign of left)
-        public static void Divide(FullInt result, FullInt left, FullInt right) { ThrowIfNull(result, nameof(result)); ThrowIfNull(left, nameof(left)); ThrowIfNull(right, nameof(right)); _engine.divRemInto(result, null, left, right); }
-        public static void Remainder(FullInt result, FullInt left, FullInt right) { ThrowIfNull(result, nameof(result)); ThrowIfNull(left, nameof(left)); ThrowIfNull(right, nameof(right)); _engine.divRemInto(null, result, left, right); }
+        public static void Divide(FullInt result, FullInt dividend, FullInt divisor) { ThrowIfNull(result, nameof(result)); ThrowIfNull(dividend, nameof(dividend)); ThrowIfNull(divisor, nameof(divisor)); _engine.divRemInto(result, null, dividend, divisor); }
+        public static void Remainder(FullInt result, FullInt dividend, FullInt divisor) { ThrowIfNull(result, nameof(result)); ThrowIfNull(dividend, nameof(dividend)); ThrowIfNull(divisor, nameof(divisor)); _engine.divRemInto(null, result, dividend, divisor); }
         /// <summary>
         /// quotient = dividend / divisor and remainder = dividend % divisor in one division
         /// (truncating, as <see cref="Divide(FullInt, FullInt, FullInt)"/> and <see cref="Remainder(FullInt, FullInt, FullInt)"/>).

@@ -120,6 +120,8 @@ namespace FullNumerics
 
         private static volatile bool[] _composite = new bool[2];   // a sieve, grown on demand
 
+        private const int SieveKept = 1 << 20;   // entries (a byte each)
+
         private static bool[] Sieve(long upTo)
         {
             var s = _composite;
@@ -129,7 +131,7 @@ namespace FullNumerics
             c[0] = c[1] = true;
             for (long i = 2; i * i < n; i++)
                 if (!c[i]) for (long j = i * i; j < n; j += i) c[j] = true;
-            _composite = c;   // a race builds the same sieve twice
+            if (n <= SieveKept) _composite = c;   // a race builds the same sieve twice; a longer one is not kept
             return c;
         }
 

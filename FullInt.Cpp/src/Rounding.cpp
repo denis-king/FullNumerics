@@ -34,7 +34,7 @@ constexpr int Pow10Cached = 1024;
 void CheckMode(RoundingMode mode)
 {
     if (static_cast<unsigned>(mode) > static_cast<unsigned>(RoundingMode::Ceiling))
-        throw std::invalid_argument("FullInt: a rounding mode out of range");
+        throw std::out_of_range("FullInt: a rounding mode out of range");
 }
 
 void CheckExponent(int exponent)
@@ -137,6 +137,11 @@ void MultiplyByPow10(FullInt& result, const FullInt& value, int exponent)
         Multiply(result, value, SmallPow10[exponent]);
         return;
     }
+    if (value.IsZero())   // no power built
+    {
+        result = FullInt();
+        return;
+    }
     // (value·5^k)·2^k: the multiplier a third shorter than 10^k, the shift last (linear) - shifted
     // first, value took k/64 zero low words into the product (2 words · 10^2000: 1.34 µs -> 0.13);
     // the product into the scratch, so result may be value
@@ -188,8 +193,7 @@ int64_t MagnitudeBits(CSpan w)
 void Pow5Bounds(ShortQuotientScratch& c, int k, int64_t w)
 {
     if (c.k == k && c.w >= w) return;
-    c.k = k;
-    c.w = w;
+    c.k = -1;   // the key last: an exception below must not leave half-made bounds under it
     c.lo = FullInt(1);
     c.hi = FullInt(1);
     int64_t s = 0;
@@ -221,6 +225,8 @@ void Pow5Bounds(ShortQuotientScratch& c, int k, int64_t w)
         }
     }
     c.s = s;
+    c.w = w;
+    c.k = k;
 }
 
 bool TryDivideByPow10Short(FullInt& result, const FullInt& value, int k, RoundingMode mode)
@@ -378,8 +384,8 @@ void DivideByPow2(FullInt& result, const FullInt& value, int exponent, RoundingM
     bool inexact = exponent > 0 && below(exponent);
     int half = !inexact ? 0 : bit(exponent - 1) ? (below(exponent - 1) ? 1 : 0) : -1;
     bool odd = bit(exponent);
-    FullInt m = Abs(value) >> exponent;
-    result = negative ? -m : std::move(m);
+    if (negative) result = -(Abs(value) >> exponent);
+    else ShiftRight(result, value, exponent);   // into result's own words
     if (inexact && RoundAway(mode, negative, half, odd)) StepAway(result, negative);
 }
 

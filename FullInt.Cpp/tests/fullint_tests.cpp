@@ -564,7 +564,7 @@ void RoundingAgainstGmp()
     try { (void)MultiplyByPow10(FullInt(1), -1); } catch (const std::out_of_range&) { threw = true; }
     CHECK(threw, "MultiplyByPow10 negative exponent");
     threw = false;
-    try { (void)DivideByPow10(FullInt(1), 2, static_cast<RoundingMode>(7)); } catch (const std::invalid_argument&) { threw = true; }
+    try { (void)DivideByPow10(FullInt(1), 2, static_cast<RoundingMode>(7)); } catch (const std::out_of_range&) { threw = true; }
     CHECK(threw, "DivideByPow10 mode out of range");
     threw = false;
     try { (void)Divide(FullInt(1), FullInt(0), RoundingMode::HalfEven); } catch (const std::domain_error&) { threw = true; }
@@ -989,6 +989,18 @@ void ParityHelpers()
     FullInt big = Pow(FullInt(3), 5000);
     CHECK(std::fabs(Log(big) - 5000 * std::log(3.0)) <= 1e-9 * 5000 * std::log(3.0), "Log(3^5000)");
     CHECK(std::isnan(Log(FullInt(-1))) && std::isinf(Log(FullInt(0))) && Log(FullInt(0)) < 0, "Log special");
+    // short values as std::log to the bit (BigInteger's formula)
+    CHECK(Log10(FullInt(10)) == 1.0 && Log10(FullInt(100)) == 2.0, "Log10(10), Log10(100) exact");
+    for (int x = 1; x <= 2000; x++)
+        for (double base : { 10.0, 3.0, 7.3 }) CHECK(Log(FullInt(x), base) == std::log((double)x) / std::log(base), "Log of a short value");
+    // zero times a huge power: no power built
+    {
+        FullInt r(5);
+        ShiftLeft(r, FullInt(0), INT32_MAX);
+        CHECK(r.IsZero() && r.Length() == 1, "0 << INT32_MAX into a result");
+        CHECK((FullInt(0) << INT32_MAX).IsZero(), "0 << INT32_MAX");
+        CHECK(MultiplyByPow10(FullInt(0), INT32_MAX).IsZero(), "0 * 10^INT32_MAX");
+    }
     for (int k = 0; k <= 3000; k++) CHECK(Log(FullInt(1) << k, 2.0) == (double)k, "Log(2^k, 2) exact");
     for (int j : {0, 1, 5, 63, 64, 65, 200})
         for (int e : {0, 1, 2, 3, 7, 30})
@@ -1002,8 +1014,8 @@ void ParityHelpers()
     CHECK(Pow(FullInt(2), INT32_MAX).GetBitLength() == int64_t(INT32_MAX) + 1, "2^INT32_MAX");
     {
         bool threw = false;
-        try { (void)Pow(FullInt(4), INT32_MAX); } catch (const std::overflow_error&) { threw = true; }
-        CHECK(threw, "4^INT32_MAX overflows");
+        try { (void)Pow(FullInt(1) << 64, INT32_MAX); } catch (const std::overflow_error&) { threw = true; }
+        CHECK(threw, "(2^64)^INT32_MAX overflows");
     }
     CHECK(std::isnan(Log(FullInt(5), 1.0)) && Log(FullInt(1), std::numeric_limits<double>::infinity()) == 0.0, "Log base special");
     CHECK(Log2(FullInt(1000)) == 9 && Log2(FullInt(0)) == 0 && Log2(Pow(FullInt(2), 300)) == 300, "Log2");
@@ -2410,7 +2422,7 @@ void BitsAgainstGmp()
     try { (void)TestBit(FullInt(5), -1); } catch (const std::out_of_range&) { threw = true; }
     CHECK(threw, "TestBit negative index");
     threw = false;
-    try { (void)SetBit(FullInt(5), INT32_MAX); } catch (const std::overflow_error&) { threw = true; }
+    try { (void)SetBit(FullInt(5), INT64_MAX); } catch (const std::overflow_error&) { threw = true; }
     CHECK(threw, "SetBit too far");
 }
 

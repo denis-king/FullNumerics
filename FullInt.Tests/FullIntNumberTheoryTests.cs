@@ -745,7 +745,7 @@ namespace FullNumerics.Tests
             Assert.IsFalse(ReferenceEquals(five, FullInt.SetBit(five, 0)), "a copy, not the argument");
             Assert.ThrowsException<ArgumentOutOfRangeException>(() => FullInt.TestBit(5, -1));
             Assert.ThrowsException<ArgumentOutOfRangeException>(() => FullInt.SetBit(5, -1));
-            Assert.ThrowsException<OverflowException>(() => FullInt.SetBit(5, int.MaxValue));
+            Assert.ThrowsException<OverflowException>(() => FullInt.SetBit(5, long.MaxValue));
         }
 
         [TestMethod]

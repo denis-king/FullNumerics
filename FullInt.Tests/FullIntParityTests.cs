@@ -162,7 +162,7 @@ namespace FullNumerics.Tests
                         Assert.AreEqual(BigInteger.Pow(b, e), (BigInteger)FullInt.Pow((FullInt)b, e), $"({b})^{e}");
                     }
             Assert.AreEqual(int.MaxValue + 1L, FullInt.Pow(2, int.MaxValue).GetBitLength(), "2^int.MaxValue");
-            Assert.ThrowsException<OverflowException>(() => FullInt.Pow(4, int.MaxValue));
+            Assert.ThrowsException<OverflowException>(() => FullInt.Pow(FullInt.One << 64, int.MaxValue));   // 2^37 bits: no array holds them
             // powers of two in base 2 are exact (it was 63.00000000000001 for 2^63)
             for (int k = 0; k <= 3000; k++)
                 Assert.AreEqual((double)k, FullInt.Log(FullInt.One << k, 2), $"Log(2^{k}, 2)");

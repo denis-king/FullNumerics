@@ -245,8 +245,15 @@ namespace FullNumerics
             }
             bool negative = value.IsNegative;
             Span<ulong> a = FullHelper.DeleteZeros(value.value);
-            ulong[] r = result.WritableBuffer(a.Length + shift / 64 + 1, mustBeNew: ReferenceEquals(result.value, value.value));
-            _core.ShiftLeft(a, shift, r);   // writes the lead zeros of a longer r
+            if (a.Length == 1 && a[0] == 0)   // no words for the shift
+            {
+                WriteWord(result, 0, false);
+                return;
+            }
+            ulong[] old = value.value;
+            ulong[] r = result.WritableBuffer(a.Length + shift / 64 + 1, mustBeNew: !ShiftsInPlace(a.Length) && ReferenceEquals(result.value, old));
+            if (ReferenceEquals(r, old)) shiftLeftInPlace(r, r.Length - a.Length, shift);
+            else _core.ShiftLeft(a, shift, r);   // writes the lead zeros of a longer r
             result.SetResult(negative);
         }
 
@@ -262,8 +269,8 @@ namespace FullNumerics
             Span<ulong> a = FullHelper.DeleteZeros(value1.value), b = FullHelper.DeleteZeros(value2.value);
             if (a.Length < b.Length) { var t = a; a = b; b = t; }
             int la = a.Length, lb = b.Length, d = la - lb, len = op == 0 ? lb : la;
-            bool aliased = ReferenceEquals(result.value, value1.value) || ReferenceEquals(result.value, value2.value);
-            ulong[] r = result.WritableBuffer(len, mustBeNew: aliased);
+            // may be an operand's own array: the values end where it ends, so each word is read before it is written
+            ulong[] r = result.WritableBuffer(len, mustBeNew: false);
             int top = r.Length - len;
             if (top > 0) r.AsSpan(0, top).Clear();
             if (op == 0)
@@ -289,9 +296,105 @@ namespace FullNumerics
                 return;
             }
             Span<ulong> a = FullHelper.DeleteZeros(value.value);
-            ulong[] r = result.WritableBuffer(Math.Max(a.Length - shift / 64, 1), mustBeNew: ReferenceEquals(result.value, value.value));
-            _core.ShiftRight(a, shift, r);   // writes the lead zeros of a longer r
+            shiftRightWords(result, a, value.value, shift);
             result.SetResult(false);
+        }
+
+        // result's words = a >> shift; a is old without its leading zeros, old may be result's own array
+        private void shiftRightWords(FullInt result, Span<ulong> a, ulong[] old, int shift)
+        {
+            ulong[] r = result.WritableBuffer(Math.Max(a.Length - shift / 64, 1), mustBeNew: !ShiftsInPlace(a.Length) && ReferenceEquals(result.value, old));
+            if (ReferenceEquals(r, old)) shiftRightInPlace(r, r.Length - a.Length, shift);
+            else _core.ShiftRight(a, shift, r);   // writes the lead zeros of a longer r
+        }
+
+        // in place without a new array: short, or with four words a pass (else a long shift is faster
+        // by the kernel into a new array)
+        private static bool ShiftsInPlace(int words)
+        {
+#if NET7_0_OR_GREATER
+            if (System.Runtime.Intrinsics.Vector256.IsHardwareAccelerated) return true;
+#endif
+            return words < 24;
+        }
+
+        // w <<= shift, the value from word top (most significant first); room for the result above it.
+        // The kernels want separate buffers; the words are read ahead of the one written
+        private static void shiftLeftInPlace(ulong[] w, int top, int shift)
+        {
+            int ws = shift >> 6, bs = shift & 63, n = w.Length;
+            int first = Math.Max(top - ws - 1, 0);   // the words above are zero already
+            int last = n - 1 - ws;                   // the last word with a source of its own
+            if (bs == 0)
+            {
+                for (int i = first; i <= last; i++) w[i] = w[i + ws];
+            }
+            else
+            {
+                int i = first;
+#if NET7_0_OR_GREATER
+                if (System.Runtime.Intrinsics.Vector256.IsHardwareAccelerated)
+                {
+                    ref ulong p = ref w[0];
+                    for (; i + 4 <= last; i += 4)   // reads to i + ws + 4 <= last + ws = n - 1
+                    {
+                        var hi = System.Runtime.Intrinsics.Vector256.LoadUnsafe(ref p, (nuint)(i + ws));
+                        var lo = System.Runtime.Intrinsics.Vector256.LoadUnsafe(ref p, (nuint)(i + ws + 1));
+                        System.Runtime.Intrinsics.Vector256.StoreUnsafe(System.Runtime.Intrinsics.Vector256.ShiftLeft(hi, bs) | System.Runtime.Intrinsics.Vector256.ShiftRightLogical(lo, 64 - bs), ref p, (nuint)i);
+                    }
+                }
+#endif
+                ulong cur = w[i + ws];
+                for (; i < last; i++)
+                {
+                    ulong next = w[i + ws + 1];
+                    w[i] = cur << bs | next >> (64 - bs);
+                    cur = next;
+                }
+                w[last] = cur << bs;
+            }
+            if (ws > 0) Array.Clear(w, last + 1, ws);
+        }
+
+        // w >>= shift, the value from word top; from the low end, the words read ahead of the one written
+        private static void shiftRightInPlace(ulong[] w, int top, int shift)
+        {
+            int ws = shift >> 6, bs = shift & 63, n = w.Length;
+            if (ws >= n - top)
+            {
+                Array.Clear(w, top, n - top);
+                return;
+            }
+            int first = top + ws;
+            if (bs == 0)
+            {
+                if (ws > 0) for (int i = n - 1; i >= first; i--) w[i] = w[i - ws];
+            }
+            else
+            {
+                int i = n - 1;
+#if NET7_0_OR_GREATER
+                if (System.Runtime.Intrinsics.Vector256.IsHardwareAccelerated)
+                {
+                    ref ulong p = ref w[0];
+                    for (; i - 4 >= first; i -= 4)   // reads from i - ws - 4 >= first - ws = top
+                    {
+                        var lo = System.Runtime.Intrinsics.Vector256.LoadUnsafe(ref p, (nuint)(i - ws - 3));
+                        var hi = System.Runtime.Intrinsics.Vector256.LoadUnsafe(ref p, (nuint)(i - ws - 4));
+                        System.Runtime.Intrinsics.Vector256.StoreUnsafe(System.Runtime.Intrinsics.Vector256.ShiftRightLogical(lo, bs) | System.Runtime.Intrinsics.Vector256.ShiftLeft(hi, 64 - bs), ref p, (nuint)(i - 3));
+                    }
+                }
+#endif
+                ulong cur = w[i - ws];
+                for (; i > first; i--)
+                {
+                    ulong next = w[i - ws - 1];
+                    w[i] = cur >> bs | next << (64 - bs);
+                    cur = next;
+                }
+                w[first] = cur >> bs;
+            }
+            if (ws > 0) Array.Clear(w, top, ws);
         }
         #endregion
 
@@ -388,8 +491,7 @@ namespace FullNumerics
             if (bit >= 0 && FullHelper.DeleteZeros(value2.value).Length <= 1 && value2.value[value2.value.Length - 1] <= int.MaxValue)
             {
                 long e = (long)value2.value[value2.value.Length - 1];
-                if (bit != 0 && e > int.MaxValue / bit) throw new OverflowException("The power has more than int.MaxValue bits.");
-                var r = shiftLeft(new FullInt(1), (int)(bit * e));
+                var r = FullInt.PowerOfTwo(bit != 0 && e > long.MaxValue / bit ? long.MaxValue : bit * e);
                 return value1.IsNegative && (e & 1) != 0 ? FullInt.Negate(r) : r;
             }
 
@@ -806,6 +908,7 @@ namespace FullNumerics
             if (shift < 0) return shiftRight(value, -shift);
 
             var a = FullHelper.DeleteZeros(value.value);
+            if (a.Length == 1 && a[0] == 0) return new FullInt();   // no words for the shift
             var r = new ulong[a.Length + shift / 64 + 1];
             _core.ShiftLeft(a, shift, r);
             return Normalized(value.IsNegative, r);

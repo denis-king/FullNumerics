@@ -140,23 +140,27 @@ namespace FullNumerics
         /// <summary>The base-10 logarithm as a double; NaN for a negative value, -infinity for 0.</summary>
         public static double Log10(FullInt value) { ThrowIfNull(value, nameof(value)); return Log(value, 10); }
 
-        private static readonly double Ln2 = Math.Log(2.0);
-
-        /// <summary>The logarithm in baseValue as a double, with BigInteger's special cases.</summary>
+        /// <summary>
+        /// The logarithm in baseValue as a double: BigInteger's (of .NET 8 and later) to the bit,
+        /// its special cases too, except that a power of two in base 2 is always exact.
+        /// </summary>
         public static double Log(FullInt value, double baseValue)
         {
             ThrowIfNull(value, nameof(value));
             if (value.IsNegative || baseValue == 1.0) return double.NaN;
             if (double.IsPositiveInfinity(baseValue)) return value.IsOne ? 0.0 : double.NaN;
             if (baseValue == 0.0 && !value.IsOne) return double.NaN;
-            long top = value.MagnitudeTop63Sticky(out long scale);   // value ~ top · 2^scale
-            if (top == 0) return Math.Log(0.0, baseValue);
-            // log2 first, as e + log2(m) with m = top / 2^e in [1, 2]: exact for a power of two, so
-            // Log(2^63, 2) is 63, not 63.00000000000001
-            int e = 63 - FullHelper.LeadingZeroCount((ulong)top);
-            double m = top / (double)(1UL << e);
-            double log2 = scale + e + Math.Log(m) / Ln2;
-            return log2 / (Math.Log(baseValue) / Ln2);
+            // Log(2^k, 2) is k (Math.Log(2^29, 2) is 29.000000000000004)
+            if (baseValue == 2.0 && IsPow2(value)) return value.MagnitudeBitLength() - 1;
+            // to 31 bits the value itself, else its top 64 bits x with value ~ x · 2^(bits - 64)
+            var w = value._value;
+            int t = value.Top();
+            long bits = value.MagnitudeBitLength();
+            if (bits <= 31) return Math.Log(w[t], baseValue);
+            int lz = FullHelper.LeadingZeroCount(w[t]);
+            ulong x = w[t] << lz;
+            if (lz != 0 && t + 1 < w.Length) x |= w[t + 1] >> (64 - lz);
+            return Math.Log(x, baseValue) + (bits - 64) / Math.Log(baseValue, 2);
         }
 
         // ---- bits ----
@@ -195,12 +199,22 @@ namespace FullNumerics
         {
             bool bit = TestBit(value, index);   // checks value and index
             if ((to == 1 && bit) || (to == 0 && !bit)) return new FullInt(value);
-            if (index >= int.MaxValue) throw new OverflowException("The result has more than int.MaxValue bits.");
             // two's complement: setting a bit adds 2^index, clearing it subtracts 2^index (for a
             // negative value too: its two's complement digits are those of value mod 2^k)
-            var p = One << (int)index;
+            var p = PowerOfTwo(index);
             return bit ? value - p : value + p;
         }
+
+        // 2^exponent; OverflowException when an array cannot hold it (2^37 bits)
+        internal static FullInt PowerOfTwo(long exponent)
+        {
+            if (exponent >> 6 >= MaxWords) throw new OverflowException("The result is longer than an array can hold (2^37 bits).");
+            var w = new ulong[(int)(exponent >> 6) + 1];
+            w[0] = 1UL << (int)(exponent & 63);
+            return new FullInt(false, w);
+        }
+
+        private const int MaxWords = 0x7FFFFFC7;   // Array.MaxLength
 
         /// <summary>True for a positive power of two.</summary>
         public static bool IsPow2(FullInt value)
