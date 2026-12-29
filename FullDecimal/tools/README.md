@@ -76,6 +76,7 @@ Clean room: libmpdec and MPFR are used through their outputs only.
 | `logb.txt` | `logb x b digits mode r` | `Log(x, b)`: correctly rounded; exact when the value is a finite decimal | 1211 | stage 9b |
 | `powf.txt` | `powf x y digits mode r` | `Pow(x, y)` with a fractional exponent: exact when the power is a finite decimal, else correctly rounded | 1020 | stage 9b |
 | `trig.txt` | `<function> <arguments> digits mode r` | the trigonometric and hyperbolic functions, their inverses, `Atan2`, `Pi`, `E`: correctly rounded in every mode | 7385 | stage 9c |
+| `long.txt` | `<function> <arguments> digits mode r` | `Exp`, `Ln`, `Log10`, `Sin`, `Cos`, `Tan`, `Asin`, `Acos`, `Atan`, `Sinh`, `Pow` at 1800 to 10000 digits (the fast paths' working sizes): a random argument each and hard inputs x = f⁻¹(y) a hair from a boundary or a tie, small angles included | 258 | audit 2026-12-29 (I16) |
 | `double.txt` | `double <bits> r` | `(FullDecimal)double`: the shortest round trip, the scale of .NET's round-trip text | 2834 | stage 10.1 |
 | `bytes.txt` | `bytes x <hex>` | the binary form: zigzag varint scale, then the mantissa's two's complement bytes | 2295 | Q17 |
 

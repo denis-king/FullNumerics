@@ -23,6 +23,11 @@ The FullDecimal package (NuGet `FullDecimal`, C++ `FullDecimal::FullDecimal`, vc
 - `Acos` of a tiny argument built (1 − x)(1 + x) exactly: `Acos(1E-100000000)` took 25 s and 2 GB; it now
   answers in milliseconds (audit I15). C# and C++.
 
+### Tests
+
+- Golden vectors at 1800 to 10000 digits (`vectors/long.txt`, MPFR): the fast paths at their working sizes,
+  with hard inputs next to a rounding boundary or a tie; with the bug of K1 put back they fail (audit I16).
+
 ## 0.1.0-preview.1
 
 The first preview, C# and C++: the arithmetic, rounding, the text of `decimal`, roots, powers, the

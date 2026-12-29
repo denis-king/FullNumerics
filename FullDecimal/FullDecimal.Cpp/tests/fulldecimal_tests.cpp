@@ -614,6 +614,43 @@ static void Vectors9c()
     std::printf("trig: %ld checks, %ld failures\n", g_checks - before, g_failures - failedBefore);
 }
 
+// long.txt: the functions at 1800 to 10 000 digits (audit of 2026-12-29, I16; C# VectorTests.LongPrecision)
+static void VectorsLong()
+{
+    std::ifstream in(std::string(FULLDECIMAL_VECTORS_DIR) + "/long.txt");
+    if (!in) { Expect("open", "missing", "long.txt", "long"); return; }
+    long before = g_checks, failedBefore = g_failures;
+    std::string line;
+    while (std::getline(in, line))
+    {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty() || line[0] == '#') continue;
+        std::vector<std::string> f;
+        std::istringstream ss(line);
+        for (std::string t; ss >> t;) f.push_back(t);
+        const std::string& name = f[0];
+        size_t na = name == "pow" ? 2 : 1;
+        std::vector<FullDecimal> a;
+        for (size_t i = 0; i < na; i++) a.push_back(Num(f[1 + i]));
+        int d = std::stoi(f[1 + na]);
+        auto m = Mode(f[2 + na]);
+        FullDecimal r;
+        if (name == "exp") r = fullnumerics::Exp(a[0], d, m);
+        else if (name == "ln") r = fullnumerics::Log(a[0], d, m);
+        else if (name == "log10") r = fullnumerics::Log10(a[0], d, m);
+        else if (name == "sin") r = fullnumerics::Sin(a[0], d, m);
+        else if (name == "cos") r = fullnumerics::Cos(a[0], d, m);
+        else if (name == "tan") r = fullnumerics::Tan(a[0], d, m);
+        else if (name == "asin") r = fullnumerics::Asin(a[0], d, m);
+        else if (name == "acos") r = fullnumerics::Acos(a[0], d, m);
+        else if (name == "atan") r = fullnumerics::Atan(a[0], d, m);
+        else if (name == "sinh") r = fullnumerics::Sinh(a[0], d, m);
+        else r = fullnumerics::Pow(a[0], a[1], d, m);
+        Expect(name.c_str(), Show(r), f[3 + na], line);
+    }
+    std::printf("long: %ld checks, %ld failures\n", g_checks - before, g_failures - failedBefore);
+}
+
 // the scenarios of the audit of 2026-12-23 (design §29.2, C# AuditScenarioTests): each answers fast
 // or throws std::overflow_error before allocating
 template <class F>
@@ -852,6 +889,7 @@ int main()
     Vectors9b();
     Functions();
     Vectors9c();
+    VectorsLong();
     AuditScenarios();
     Audit2K1();
     Audit2K2();

@@ -15,6 +15,7 @@ Clean room: the references are used by their outputs only; no library code is co
 """
 
 import argparse
+import math
 import decimal
 import os
 import random
@@ -2041,6 +2042,75 @@ def gen_bytes():
     return out
 
 
+LONG_DIGITS = (1800, 3045, 3500, 4226, 6000, 10000)
+LONG_INVERSE = {"sin": "asin", "tan": "atan", "cos": "acos", "exp": "ln", "ln": "exp"}
+
+
+def long_ref(name, args, digits, mode):
+    if name in ("exp", "ln", "log10"):
+        return fn_ref(name, args[0], digits, mode)
+    if name == "pow":
+        return powf_ref(args[0], args[1], digits, mode)
+    return trig_ref(name, args, digits, mode)
+
+
+def case_long(name, args, digits, mode):
+    for a in args:
+        check_scale(a)
+    ref = long_ref(name, args, digits, mode)
+    check_scale(ref)
+    return " ".join([name] + [fmt(a) for a in args] + [str(digits), mode, fmt(ref)])
+
+
+def gen_long():
+    """The functions at 1800 to 10 000 digits, where the fast paths work (bit-burst exp and sin, the AGM
+    logarithm, rectangular splitting, the versine doubling of audit K1): a random argument per function
+    and hard inputs, x = f^-1(y) just above a short y and at the half between two results."""
+    rnd = random.Random(f"{SEED}:long")
+    rule = ["Exp, Ln, Log10, Sin, Cos, Tan, Asin, Acos, Atan, Sinh (x digits), Pow (x y digits) at 1800 to 10000",
+            "digits: exactly `digits` significant digits, correctly rounded in every mode. Hard inputs: x = f^-1(y)",
+            "rounded up to digits + 25 digits (f(x) a hair from the short y, a boundary of the directed modes) and",
+            "x = f^-1(y + half a unit) (f(x) a hair from a tie)"]
+    out = Out("long", rule, "<function> <arguments> digits mode result",
+              "MPFR with a Ziv loop on exact rational bounds (the inputs' rounding times each function's condition)",
+              "audit of 2026-12-29 (I16)")
+
+    def short(lo, hi, nd_=8):
+        # a short decimal in [lo, hi): nd_ significant digits
+        v = lo + (hi - lo) * rnd.random()
+        sc = nd_ - 1 - int(math.floor(math.log10(abs(v))))
+        m = int(round(v * 10**sc))
+        return (m, sc) if m != 0 else (1, sc)
+
+    domains = {"exp": (-20, 20), "ln": (0.01, 1000), "log10": (0.01, 1000), "sin": (-3, 3), "cos": (-3, 3),
+               "tan": (-1.5, 1.5), "asin": (-0.99, 0.99), "acos": (-0.99, 0.99), "atan": (-10, 10),
+               "sinh": (-6, 6)}
+    ys = {"sin": (0.001, 0.9), "tan": (0.001, 4), "cos": (0.001, 0.9), "exp": (1.5, 90), "ln": (0.1, 4)}
+    for d in LONG_DIGITS:
+        out.section(f"{d} digits: a random argument per function")
+        for name in ("exp", "ln", "log10", "sin", "cos", "tan", "asin", "acos", "atan", "sinh"):
+            out.add(case_long(name, [short(*domains[name])], d, rnd.choice(MODE_NAMES)))
+        out.add(case_long("pow", [short(0.2, 9), short(-4, 4, 6)], d, rnd.choice(MODE_NAMES)))
+        out.section(f"{d} digits: hard inputs, f(f^-1(y)) near a boundary and near a tie")
+        hard = [(name, ys[name]) for name in LONG_INVERSE]
+        # small angles too: the versine doubling at 26-28 doublings (audit K1) wants |r| about 0.002-0.03
+        hard += [(name, (0.002, 0.03)) for name in ("sin", "tan", "cos")]
+        for name, yr in hard:
+            inv = LONG_INVERSE[name]
+            y = short(*yr, 6)
+            x = long_ref(inv, [y], d + 25, "Ceiling")
+            for m in ("Down", "Up"):
+                out.add(case_long(name, [x], d, m))
+            # y at d digits plus half a unit: f(x) a hair from the tie between two d-digit results
+            m0, s0 = y
+            pad = d - nd(m0)
+            yh = (m0 * 10**(pad + 1) + (5 if m0 > 0 else -5), s0 + pad + 1)
+            xh = long_ref(inv, [yh], d + 25, "HalfEven")
+            for m in ("HalfEven", "HalfUp"):
+                out.add(case_long(name, [xh], d, m))
+    return out
+
+
 GENERATORS = [
     ("add", lambda: gen_exact("add")),
     ("sub", lambda: gen_exact("sub")),
@@ -2062,6 +2132,7 @@ GENERATORS = [
     ("logb", gen_logb),
     ("powf", gen_powf),
     ("trig", gen_trig),
+    ("long", gen_long),
     ("double", gen_double),
     ("bytes", gen_bytes),
 ]

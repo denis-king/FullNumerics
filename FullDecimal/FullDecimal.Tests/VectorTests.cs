@@ -359,4 +359,38 @@ public class VectorTests
         }
         report.Done("trig");
     }
+
+    // long.txt: the functions at 1800 to 10 000 digits (audit of 2026-12-29, I16): the fast paths at their
+    // working sizes, random arguments and hard inputs near a boundary or a tie
+    [TestMethod]
+    public void LongPrecision()
+    {
+        var report = new Report();
+        foreach (string line in File.ReadLines(Path.Combine(VectorsDir(), "long.txt")))
+        {
+            if (line.Length == 0 || line[0] == '#') continue;
+            string[] f = line.Split(' ');
+            string name = f[0];
+            int nargs = name == "pow" ? 2 : 1;
+            var a = new FullDecimal[nargs];
+            for (int i = 0; i < nargs; i++) a[i] = Num(f[1 + i]);
+            int d = int.Parse(f[1 + nargs], CultureInfo.InvariantCulture);
+            var m = Mode(f[2 + nargs]);
+            string got;
+            try
+            {
+                got = Show(name switch
+                {
+                    "exp" => FullDecimal.Exp(a[0], d, m), "ln" => FullDecimal.Log(a[0], d, m), "log10" => FullDecimal.Log10(a[0], d, m),
+                    "sin" => FullDecimal.Sin(a[0], d, m), "cos" => FullDecimal.Cos(a[0], d, m), "tan" => FullDecimal.Tan(a[0], d, m),
+                    "asin" => FullDecimal.Asin(a[0], d, m), "acos" => FullDecimal.Acos(a[0], d, m), "atan" => FullDecimal.Atan(a[0], d, m),
+                    "sinh" => FullDecimal.Sinh(a[0], d, m), "pow" => FullDecimal.Pow(a[0], a[1], d, m),
+                    _ => throw new InvalidOperationException(name),
+                });
+            }
+            catch (Exception ex) { got = "!" + ex.GetType().Name; }
+            report.Expect(name, got, f[3 + nargs], line);
+        }
+        report.Done("long");
+    }
 }
