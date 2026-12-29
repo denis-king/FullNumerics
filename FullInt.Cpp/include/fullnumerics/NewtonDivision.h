@@ -8,7 +8,7 @@
 #include <bit>
 #include <vector>
 
-namespace fullnumerics {
+namespace fullnumerics::detail {   // internal: may change in any release
 
 struct NewtonDivision
 {
@@ -250,4 +250,4 @@ private:
     static std::vector<uint64_t> Inverse(CSpan d, int inverseBase, size_t cyclicFrom, const SettingsSnapshot& cfg);
 };
 
-}  // namespace fullnumerics
+}  // namespace fullnumerics::detail

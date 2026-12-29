@@ -9,7 +9,7 @@
 
 #include <vector>
 
-namespace fullnumerics {
+namespace fullnumerics::detail {   // internal: may change in any release
 
 struct Karatsuba
 {
@@ -529,4 +529,4 @@ inline int ToomPairLsh(CSpan a, CSpan b, int s, Span plus, Span minus)
 }
 #endif
 
-}  // namespace fullnumerics
+}  // namespace fullnumerics::detail

@@ -26,6 +26,7 @@
 #include <random>
 
 namespace fullnumerics {
+using namespace detail;
 
 namespace {
 

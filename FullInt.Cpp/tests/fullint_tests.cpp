@@ -92,7 +92,7 @@ FullInt RandomValue(int words)
     if (kind == 1) { for (auto& x : w) x = 0; w[0] = 1ull << (rng() % 64); }   // a power of two
     if (kind == 2 && words > 1) w[words - 1] = 0;                        // low zero word
     if (w[0] == 0) w[0] = 1;
-    return FullInt((rng() & 1) != 0, fullnumerics::CSpan(w));
+    return FullInt((rng() & 1) != 0, fullnumerics::detail::CSpan(w));
 }
 
 std::string Desc(const char* op, const FullInt& a, const FullInt& b)
@@ -1101,7 +1101,7 @@ void MultiplyThresholds()
         int toom4 = rng() % 3 == 0 ? 1 << 30 : 4 + (int)(rng() % 40);   // Toom-4 levels too
         int toom6 = rng() % 3 == 0 ? 1 << 30 : 6 + (int)(rng() % 60);   // Toom-6 levels too (from 36 words)
         int toom8 = rng() % 3 == 0 ? 1 << 30 : 8 + (int)(rng() % 100);  // Toom-8 levels too (from 64 words)
-        fullnumerics::Karatsuba::Multiply(a.Words(), b.Words(), r, threshold, toom3, toom4, toom6, toom8, fullnumerics::Karatsuba::FftThreshold);
+        fullnumerics::detail::Karatsuba::Multiply(a.Words(), b.Words(), r, threshold, toom3, toom4, toom6, toom8, fullnumerics::detail::Karatsuba::FftThreshold);
         Mpz ma, mb, e, got;
         ToMpz(Abs(a), ma.v);
         ToMpz(Abs(b), mb.v);
@@ -1122,7 +1122,7 @@ void FftProducts()
         FullInt a = RandomValue(la), b = RandomValue(lb);
         std::vector<uint64_t> r(a.Length() + b.Length());
         int k = 1 + (int)(rng() % 9);
-        fullnumerics::Karatsuba::FftMultiply(a.Words(), b.Words(), r, k);
+        fullnumerics::detail::Karatsuba::FftMultiply(a.Words(), b.Words(), r, k);
         Mpz ma, mb, e, got;
         ToMpz(Abs(a), ma.v);
         ToMpz(Abs(b), mb.v);
@@ -1136,7 +1136,7 @@ void FftProducts()
         FullInt a = RandomValue(la), b = RandomValue(lb);
         std::vector<uint64_t> r(a.Length() + b.Length());
         int fft = round % 3 == 0 ? 24 : round % 3 == 1 ? 48 : 100;
-        fullnumerics::Karatsuba::Multiply(a.Words(), b.Words(), r, 8, 24, 48, fft);
+        fullnumerics::detail::Karatsuba::Multiply(a.Words(), b.Words(), r, 8, 24, 48, fft);
         Mpz ma, mb, e, got;
         ToMpz(Abs(a), ma.v);
         ToMpz(Abs(b), mb.v);
@@ -1166,7 +1166,7 @@ void DivideThresholds()
         if (b[0] == 0) b[0] = 1;
 
         std::vector<uint64_t> q(la - lb + 1, 0xDEADBEEFDEADBEEFull), r(lb + 2, 0xDEADBEEFDEADBEEFull);
-        fullnumerics::BurnikelZiegler::DivRem(a, b, q, r, threshold);
+        fullnumerics::detail::BurnikelZiegler::DivRem(a, b, q, r, threshold);
 
         Mpz ma, mb, eq, er, gq, gr;
         mpz_import(ma.v, a.size(), 1, 8, 0, 0, a.data());
@@ -1207,8 +1207,8 @@ void SquaresCheck()
         int t2 = 2 + (int)(rng() % 18), t3 = 3 + (int)(rng() % 57), t4 = 4 + (int)(rng() % 86), t6 = 6 + (int)(rng() % 114);
         int t8 = 8 + (int)(rng() % 200);
         if (rng() % 3 == 0) t3 = t4 = t6 = t8 = 1 << 30;
-        int fft = rng() % 4 == 0 ? 8 + (int)(rng() % 56) : fullnumerics::Karatsuba::FftThreshold;
-        fullnumerics::Karatsuba::Multiply(a, a, r, t2, t3, t4, t6, t8, fft);
+        int fft = rng() % 4 == 0 ? 8 + (int)(rng() % 56) : fullnumerics::detail::Karatsuba::FftThreshold;
+        fullnumerics::detail::Karatsuba::Multiply(a, a, r, t2, t3, t4, t6, t8, fft);
         check(a, r, "square thresholds " + std::to_string(t2) + "/" + std::to_string(t3) + "/" + std::to_string(t4) + "/" +
                         std::to_string(t6) + "/" + std::to_string(t8) + "/" + std::to_string(fft));
     }
@@ -1217,9 +1217,9 @@ void SquaresCheck()
         size_t n = 1 + rng() % 199;
         auto a = shaped(n);
         std::vector<uint64_t> r(2 * n);
-        fullnumerics::Karatsuba::FftMultiply(a, a, r, 1 + (int)(rng() % 5));
+        fullnumerics::detail::Karatsuba::FftMultiply(a, a, r, 1 + (int)(rng() % 5));
         check(a, r, "FFT square");
-        fullnumerics::FullIntCore::Sqr(a, r);
+        fullnumerics::detail::FullIntCore::Sqr(a, r);
         check(a, r, "Sqr kernel");
     }
     for (int round = 0; round < 40; round++)
@@ -1240,7 +1240,7 @@ void NttCheck()
 {
     std::vector<uint64_t> probe(2);
     uint64_t one = 1;
-    if (!fullnumerics::Karatsuba::NttMultiply(fullnumerics::CSpan(&one, 1), fullnumerics::CSpan(&one, 1), probe)) return;
+    if (!fullnumerics::detail::Karatsuba::NttMultiply(fullnumerics::detail::CSpan(&one, 1), fullnumerics::detail::CSpan(&one, 1), probe)) return;
     auto shaped = [](size_t len) {
         std::vector<uint64_t> v(len);
         int kind = (int)(rng() % 6);
@@ -1255,8 +1255,8 @@ void NttCheck()
         auto b = round % 4 == 0 ? a : shaped(lb);
         bool square = round % 4 == 0;
         std::vector<uint64_t> r(a.size() + b.size(), 0xDEADBEEFDEADBEEFull);
-        fullnumerics::CSpan sb = square ? fullnumerics::CSpan(a) : fullnumerics::CSpan(b);
-        CHECK(fullnumerics::Karatsuba::NttMultiply(a, sb, r), "NttMultiply available");
+        fullnumerics::detail::CSpan sb = square ? fullnumerics::detail::CSpan(a) : fullnumerics::detail::CSpan(b);
+        CHECK(fullnumerics::detail::Karatsuba::NttMultiply(a, sb, r), "NttMultiply available");
         Mpz ma, mb, e, got;
         mpz_import(ma.v, a.size(), 1, 8, 0, 0, a.data());
         mpz_import(mb.v, b.size(), 1, 8, 0, 0, b.data());
@@ -1269,7 +1269,7 @@ void NttCheck()
         auto a = shaped(1000 + rng() % 8000);
         auto b = round == 0 ? a : shaped(1000 + rng() % 8000);
         std::vector<uint64_t> r(a.size() + b.size());
-        fullnumerics::Karatsuba::Multiply(a, round == 0 ? fullnumerics::CSpan(a) : fullnumerics::CSpan(b), r);
+        fullnumerics::detail::Karatsuba::Multiply(a, round == 0 ? fullnumerics::detail::CSpan(a) : fullnumerics::detail::CSpan(b), r);
         Mpz ma, mb, e, got;
         mpz_import(ma.v, a.size(), 1, 8, 0, 0, a.data());
         mpz_import(mb.v, b.size(), 1, 8, 0, 0, b.data());
@@ -1285,20 +1285,20 @@ void NttTftCheck()
 {
     std::vector<uint64_t> probe(2);
     uint64_t one = 1;
-    if (!fullnumerics::Karatsuba::NttMultiply(fullnumerics::CSpan(&one, 1), fullnumerics::CSpan(&one, 1), probe)) return;
-    int savedT = fullnumerics::Karatsuba::NttTft, savedB = fullnumerics::Karatsuba::NttTftBlocks, savedF = fullnumerics::Karatsuba::NttTftForce;
-    fullnumerics::Karatsuba::NttTft = 1;
+    if (!fullnumerics::detail::Karatsuba::NttMultiply(fullnumerics::detail::CSpan(&one, 1), fullnumerics::detail::CSpan(&one, 1), probe)) return;
+    int savedT = fullnumerics::detail::Karatsuba::NttTft, savedB = fullnumerics::detail::Karatsuba::NttTftBlocks, savedF = fullnumerics::detail::Karatsuba::NttTftForce;
+    fullnumerics::detail::Karatsuba::NttTft = 1;
     for (int round = 0; round < 160; round++)
     {
-        fullnumerics::Karatsuba::NttTftBlocks = round % 2 ? 16 : 8;
-        fullnumerics::Karatsuba::NttTftForce = round % 3 == 0 ? 0 : 5 + (int)(rng() % 11);
+        fullnumerics::detail::Karatsuba::NttTftBlocks = round % 2 ? 16 : 8;
+        fullnumerics::detail::Karatsuba::NttTftForce = round % 3 == 0 ? 0 : 5 + (int)(rng() % 11);
         size_t la = 200 + rng() % (round % 10 == 0 ? 12000 : 2500), lb = round % 4 == 0 ? la : 1 + rng() % (2 * la);
         int kind = (int)(rng() % 4);
         std::vector<uint64_t> a(la), b(lb), r(la + lb, 0xDEADBEEFDEADBEEFull);
         for (auto& x : a) x = kind == 0 ? ~0ull : rng();
         for (auto& x : b) x = kind == 0 ? ~0ull : rng();
         bool square = round % 4 == 0;
-        fullnumerics::Karatsuba::NttMultiply(a, square ? fullnumerics::CSpan(a) : fullnumerics::CSpan(b), r);
+        fullnumerics::detail::Karatsuba::NttMultiply(a, square ? fullnumerics::detail::CSpan(a) : fullnumerics::detail::CSpan(b), r);
         Mpz ma, mb, e, got;
         mpz_import(ma.v, la, 1, 8, 0, 0, a.data());
         mpz_import(mb.v, square ? la : lb, 1, 8, 0, 0, square ? a.data() : b.data());
@@ -1306,9 +1306,9 @@ void NttTftCheck()
         mpz_import(got.v, r.size(), 1, 8, 0, 0, r.data());
         CHECK(mpz_cmp(e.v, got.v) == 0, "NttMultiply (TFT) " + std::to_string(la) + "x" + std::to_string(lb));
     }
-    fullnumerics::Karatsuba::NttTft = savedT;
-    fullnumerics::Karatsuba::NttTftBlocks = savedB;
-    fullnumerics::Karatsuba::NttTftForce = savedF;
+    fullnumerics::detail::Karatsuba::NttTft = savedT;
+    fullnumerics::detail::Karatsuba::NttTftBlocks = savedB;
+    fullnumerics::detail::Karatsuba::NttTftForce = savedF;
 }
 
 // the NTT wrap (a·b from the cyclic product on 2^a words and the low short product), forced on
@@ -1318,14 +1318,14 @@ void NttWrapCheck()
 {
     std::vector<uint64_t> probe(2);
     uint64_t one = 1;
-    if (!fullnumerics::Karatsuba::NttMultiply(fullnumerics::CSpan(&one, 1), fullnumerics::CSpan(&one, 1), probe)) return;
-    int savedW = fullnumerics::Karatsuba::NttWrapFrom, savedB = fullnumerics::Karatsuba::NttBalancedFrom;
-    int savedN = fullnumerics::Karatsuba::NttThreshold;
-    if (savedB == 0) fullnumerics::Karatsuba::NttBalancedFrom = 1 << 20;
+    if (!fullnumerics::detail::Karatsuba::NttMultiply(fullnumerics::detail::CSpan(&one, 1), fullnumerics::detail::CSpan(&one, 1), probe)) return;
+    int savedW = fullnumerics::detail::Karatsuba::NttWrapFrom, savedB = fullnumerics::detail::Karatsuba::NttBalancedFrom;
+    int savedN = fullnumerics::detail::Karatsuba::NttThreshold;
+    if (savedB == 0) fullnumerics::detail::Karatsuba::NttBalancedFrom = 1 << 20;
     for (int round = 0; round < 240; round++)
     {
-        fullnumerics::Karatsuba::NttWrapFrom = 64 << (rng() % 4);
-        fullnumerics::Karatsuba::NttThreshold = round % 3 == 2 ? 1 << 30 : savedN;
+        fullnumerics::detail::Karatsuba::NttWrapFrom = 64 << (rng() % 4);
+        fullnumerics::detail::Karatsuba::NttThreshold = round % 3 == 2 ? 1 << 30 : savedN;
         size_t mw = (size_t)64 << (rng() % (round % 20 == 0 ? 8 : 6));
         size_t n = round % 3 == 2 ? 2 * mw + rng() % (6 * mw) : mw + 1 + rng() % (mw / 4);
         size_t la = (n + 1) / 2 + rng() % (n / 10 + 1), lb = n - la;
@@ -1339,7 +1339,7 @@ void NttWrapCheck()
         if (square) lb = la;
         auto a = fill(la), b = fill(lb);
         std::vector<uint64_t> r(la + lb, 0xDEADBEEFDEADBEEFull);
-        fullnumerics::Karatsuba::Multiply(a, square ? fullnumerics::CSpan(a) : fullnumerics::CSpan(b), r);
+        fullnumerics::detail::Karatsuba::Multiply(a, square ? fullnumerics::detail::CSpan(a) : fullnumerics::detail::CSpan(b), r);
         Mpz ma, mb, e, got;
         mpz_import(ma.v, la, 1, 8, 0, 0, a.data());
         mpz_import(mb.v, lb, 1, 8, 0, 0, square ? a.data() : b.data());
@@ -1347,15 +1347,15 @@ void NttWrapCheck()
         mpz_import(got.v, r.size(), 1, 8, 0, 0, r.data());
         CHECK(mpz_cmp(e.v, got.v) == 0, "Multiply (NTT wrap) " + std::to_string(la) + "x" + std::to_string(lb));
     }
-    fullnumerics::Karatsuba::NttWrapFrom = savedW;
-    fullnumerics::Karatsuba::NttBalancedFrom = savedB;
-    fullnumerics::Karatsuba::NttThreshold = savedN;
+    fullnumerics::detail::Karatsuba::NttWrapFrom = savedW;
+    fullnumerics::detail::Karatsuba::NttBalancedFrom = savedB;
+    fullnumerics::detail::Karatsuba::NttThreshold = savedN;
 }
 
 // the low half of a product (MulLoAdx.asm and Mulders' recursion), against GMP mod β^n
 void MultiplyLowCheck()
 {
-    int saved = fullnumerics::Karatsuba::MulLoThreshold;
+    int saved = fullnumerics::detail::Karatsuba::MulLoThreshold;
     for (int round = 0; round < 1500; round++)
     {
         size_t la = 1 + rng() % 599, lb = 1 + rng() % 599;
@@ -1366,8 +1366,8 @@ void MultiplyLowCheck()
         if (round % 5 == 0) std::fill(a.begin(), a.end(), ~0ull);
         if (round % 7 == 0) std::fill(b.begin(), b.end(), ~0ull);
         if (round % 3 == 1) { b = a; lb = la; }   // a square: the same span twice
-        fullnumerics::Karatsuba::MulLoThreshold = round % 2 == 0 ? saved : 4 + (int)(rng() % 60);
-        fullnumerics::Karatsuba::MultiplyLow(a, round % 3 == 1 ? fullnumerics::CSpan(a) : fullnumerics::CSpan(b), r);
+        fullnumerics::detail::Karatsuba::MulLoThreshold = round % 2 == 0 ? saved : 4 + (int)(rng() % 60);
+        fullnumerics::detail::Karatsuba::MultiplyLow(a, round % 3 == 1 ? fullnumerics::detail::CSpan(a) : fullnumerics::detail::CSpan(b), r);
         Mpz ma, mb, e, got;
         mpz_import(ma.v, la, 1, 8, 0, 0, a.data());
         mpz_import(mb.v, lb, 1, 8, 0, 0, b.data());
@@ -1376,15 +1376,15 @@ void MultiplyLowCheck()
         mpz_import(got.v, n, 1, 8, 0, 0, r.data());
         CHECK(mpz_cmp(e.v, got.v) == 0, "MultiplyLow " + std::to_string(la) + "x" + std::to_string(lb) + " n " + std::to_string(n));
     }
-    fullnumerics::Karatsuba::MulLoThreshold = saved;
+    fullnumerics::detail::Karatsuba::MulLoThreshold = saved;
 }
 
 // the high half of a product (Mulders' recursion mirrored): below ⌊a·b / β^n⌋ by at most
 // MulHiError(n), against GMP; thresholds and the cross terms' share varied
 void MultiplyHighCheck()
 {
-    int savedT = fullnumerics::Karatsuba::MulHiThreshold, savedP = fullnumerics::Karatsuba::MulHiPercent;
-    int savedF = fullnumerics::Karatsuba::MulHiFullFrom;   // varied: the full product on a cheap NTT inside the recursion
+    int savedT = fullnumerics::detail::Karatsuba::MulHiThreshold, savedP = fullnumerics::detail::Karatsuba::MulHiPercent;
+    int savedF = fullnumerics::detail::Karatsuba::MulHiFullFrom;   // varied: the full product on a cheap NTT inside the recursion
     for (int round = 0; round < 1500; round++)
     {
         size_t n = 1 + rng() % 599;
@@ -1394,10 +1394,10 @@ void MultiplyHighCheck()
         if (round % 5 == 0) std::fill(a.begin(), a.end(), ~0ull);
         if (round % 7 == 0) std::fill(b.begin(), b.end(), ~0ull);
         if (round % 11 == 0) std::fill(a.begin() + n / 2, a.end(), 0);
-        fullnumerics::Karatsuba::MulHiThreshold = round % 2 == 0 ? savedT : 8 + (int)(rng() % 60);
-        fullnumerics::Karatsuba::MulHiPercent = round % 3 == 0 ? savedP : 5 + (int)(rng() % 50);
-        fullnumerics::Karatsuba::MulHiFullFrom = round % 4 == 0 ? savedF : 8 + (int)(rng() % 200);
-        fullnumerics::Karatsuba::MultiplyHigh(a, b, r);
+        fullnumerics::detail::Karatsuba::MulHiThreshold = round % 2 == 0 ? savedT : 8 + (int)(rng() % 60);
+        fullnumerics::detail::Karatsuba::MulHiPercent = round % 3 == 0 ? savedP : 5 + (int)(rng() % 50);
+        fullnumerics::detail::Karatsuba::MulHiFullFrom = round % 4 == 0 ? savedF : 8 + (int)(rng() % 200);
+        fullnumerics::detail::Karatsuba::MultiplyHigh(a, b, r);
         Mpz ma, mb, e, got;
         mpz_import(ma.v, n, 1, 8, 0, 0, a.data());
         mpz_import(mb.v, n, 1, 8, 0, 0, b.data());
@@ -1405,12 +1405,12 @@ void MultiplyHighCheck()
         mpz_tdiv_q_2exp(e.v, e.v, 64 * n);
         mpz_import(got.v, n, 1, 8, 0, 0, r.data());
         mpz_sub(e.v, e.v, got.v);   // the error: 0 <= e <= MulHiError(n)
-        CHECK(mpz_sgn(e.v) >= 0 && mpz_cmp_ui(e.v, (unsigned long)fullnumerics::Karatsuba::MulHiError(n)) <= 0,
+        CHECK(mpz_sgn(e.v) >= 0 && mpz_cmp_ui(e.v, (unsigned long)fullnumerics::detail::Karatsuba::MulHiError(n)) <= 0,
               "MultiplyHigh " + std::to_string(n));
     }
-    fullnumerics::Karatsuba::MulHiThreshold = savedT;
-    fullnumerics::Karatsuba::MulHiPercent = savedP;
-    fullnumerics::Karatsuba::MulHiFullFrom = savedF;
+    fullnumerics::detail::Karatsuba::MulHiThreshold = savedT;
+    fullnumerics::detail::Karatsuba::MulHiPercent = savedP;
+    fullnumerics::detail::Karatsuba::MulHiFullFrom = savedF;
 }
 
 // products modulo β^m - 1: the cyclic FFT forced from small sizes and the folded full product;
@@ -1421,7 +1421,7 @@ void MultiplyModCheck()
     {
         size_t minWords = 8 + rng() % 392;
         size_t cyclicFrom = rng() % 3 == 0 ? (size_t)1 << 30 : 8;
-        size_t m = fullnumerics::Karatsuba::MulModLength(minWords, cyclicFrom);
+        size_t m = fullnumerics::detail::Karatsuba::MulModLength(minWords, cyclicFrom);
         CHECK(m >= minWords, "MulModLength");
         std::vector<uint64_t> a(1 + rng() % m), b(1 + rng() % m), r(m, 0xDEADBEEFDEADBEEFull);
         for (auto& x : a) x = rng();
@@ -1429,7 +1429,7 @@ void MultiplyModCheck()
         if (rng() % 5 == 0) std::fill(a.begin(), a.end(), ~0ull);
         if (rng() % 5 == 0) std::fill(b.begin(), b.end(), ~0ull);
         if (rng() % 4 == 0) b = a;   // a square (the same words: one transform)
-        fullnumerics::Karatsuba::MultiplyMod(a, b == a ? fullnumerics::CSpan(a) : fullnumerics::CSpan(b), r, cyclicFrom);
+        fullnumerics::detail::Karatsuba::MultiplyMod(a, b == a ? fullnumerics::detail::CSpan(a) : fullnumerics::detail::CSpan(b), r, cyclicFrom);
         Mpz ma, mb, mod, e, got;
         mpz_import(ma.v, a.size(), 1, 8, 0, 0, a.data());
         mpz_import(mb.v, b.size(), 1, 8, 0, 0, b.data());
@@ -1485,10 +1485,10 @@ void QuotientOnly()
         }
         if (a.size() < b.size()) continue;
         std::vector<uint64_t> q(a.size() - b.size() + 1, 0xDEADBEEFDEADBEEFull);
-        int savedSplit = fullnumerics::BurnikelZiegler::QuotientSplitFrom;
-        if (round % 2) fullnumerics::BurnikelZiegler::QuotientSplitFrom = 2 + (int)(rng() % 40);   // splits on small numbers
-        fullnumerics::BurnikelZiegler::Quotient(a, b, q, threshold);
-        fullnumerics::BurnikelZiegler::QuotientSplitFrom = savedSplit;
+        int savedSplit = fullnumerics::detail::BurnikelZiegler::QuotientSplitFrom;
+        if (round % 2) fullnumerics::detail::BurnikelZiegler::QuotientSplitFrom = 2 + (int)(rng() % 40);   // splits on small numbers
+        fullnumerics::detail::BurnikelZiegler::Quotient(a, b, q, threshold);
+        fullnumerics::detail::BurnikelZiegler::QuotientSplitFrom = savedSplit;
         mpz_tdiv_q(mq.v, ma.v, mb.v);
         mpz_import(got.v, q.size(), 1, 8, 0, 0, q.data());
         CHECK(mpz_cmp(mq.v, got.v) == 0, "quotient alone threshold " + std::to_string(threshold) + " kind " + std::to_string(kind) +
@@ -1502,7 +1502,7 @@ void NewtonDivide()
 {
     auto check = [](const std::vector<uint64_t>& a, const std::vector<uint64_t>& b, int split, int base, size_t cyclicFrom = 0) {
         std::vector<uint64_t> q(a.size() - b.size() + 1, 0xDEADBEEFDEADBEEFull), r(b.size() + 2, 0xDEADBEEFDEADBEEFull);
-        fullnumerics::NewtonDivision::DivRem(a, b, q, r, split, base, cyclicFrom);
+        fullnumerics::detail::NewtonDivision::DivRem(a, b, q, r, split, base, cyclicFrom);
         Mpz ma, mb, eq, er, gq, gr;
         mpz_import(ma.v, a.size(), 1, 8, 0, 0, a.data());
         mpz_import(mb.v, b.size(), 1, 8, 0, 0, b.data());
@@ -1524,34 +1524,34 @@ void NewtonDivide()
         return w;
     };
     const int bases[] = { 2, 3, 4, 5, 8, 16, 64 };
-    int savedHi = fullnumerics::Karatsuba::MulHiThreshold;
-    bool savedHalves = fullnumerics::NewtonDivision::HighHalves;
-    fullnumerics::NewtonDivision::HighHalves = true;   // every platform: the paths with the high halves
-    int savedWrapLow = fullnumerics::NewtonDivision::WrapLowPercent;   // varied: a cyclic length below n, its low words apart
+    int savedHi = fullnumerics::detail::Karatsuba::MulHiThreshold;
+    bool savedHalves = fullnumerics::detail::NewtonDivision::HighHalves;
+    fullnumerics::detail::NewtonDivision::HighHalves = true;   // every platform: the paths with the high halves
+    int savedWrapLow = fullnumerics::detail::NewtonDivision::WrapLowPercent;   // varied: a cyclic length below n, its low words apart
     const int wrapLows[] = { 0, 30, 60, 100 };
     for (int round = 0; round < 1500; round++)
     {
-        fullnumerics::Karatsuba::MulHiThreshold = round % 2 == 0 ? savedHi : 8 + (int)(rng() % 40); fullnumerics::NewtonDivision::WrapLowPercent = wrapLows[rng() % 4];   // the high halves of q̂ and Ih·e
+        fullnumerics::detail::Karatsuba::MulHiThreshold = round % 2 == 0 ? savedHi : 8 + (int)(rng() % 40); fullnumerics::detail::NewtonDivision::WrapLowPercent = wrapLows[rng() % 4];   // the high halves of q̂ and Ih·e
         int base = bases[rng() % 7], split = (int)(rng() % 4);
         size_t lb = 1 + rng() % 120, la = lb + rng() % 300;
         auto a = shaped(la), b = shaped(lb);
         if (rng() % 4 == 0) std::copy(b.begin(), b.end(), a.begin());
         check(a, b, split, base, rng() % 2 ? 0 : 8 + rng() % 56);   // the products modulo β^m - 1 on small numbers
     }
-    check(shaped(20000), shaped(9000), 0, fullnumerics::NewtonDivision::InverseBase);
-    check(shaped(30000), shaped(8200), 0, fullnumerics::NewtonDivision::InverseBase);
+    check(shaped(20000), shaped(9000), 0, fullnumerics::detail::NewtonDivision::InverseBase);
+    check(shaped(30000), shaped(8200), 0, fullnumerics::detail::NewtonDivision::InverseBase);
 
     // the quotient alone (a guard word, the last block's remainder skipped): random operands,
     // exact multiples A = B·Q (guard word 0: the fallback) and B·Q - 1 (the top boundary)
     {
-        int savedSplit = fullnumerics::NewtonDivision::Split, savedBase = fullnumerics::NewtonDivision::InverseBase;
-        int savedCyclic = fullnumerics::NewtonDivision::CyclicFrom;
+        int savedSplit = fullnumerics::detail::NewtonDivision::Split, savedBase = fullnumerics::detail::NewtonDivision::InverseBase;
+        int savedCyclic = fullnumerics::detail::NewtonDivision::CyclicFrom;
         for (int round = 0; round < 1500; round++)
         {
-            fullnumerics::NewtonDivision::Split = (int)(rng() % 4);
-            fullnumerics::NewtonDivision::InverseBase = bases[rng() % 7];
-            fullnumerics::NewtonDivision::CyclicFrom = rng() % 2 ? 1 << 30 : 8 + (int)(rng() % 56);
-            fullnumerics::Karatsuba::MulHiThreshold = round % 2 == 0 ? savedHi : 8 + (int)(rng() % 40); fullnumerics::NewtonDivision::WrapLowPercent = wrapLows[rng() % 4];
+            fullnumerics::detail::NewtonDivision::Split = (int)(rng() % 4);
+            fullnumerics::detail::NewtonDivision::InverseBase = bases[rng() % 7];
+            fullnumerics::detail::NewtonDivision::CyclicFrom = rng() % 2 ? 1 << 30 : 8 + (int)(rng() % 56);
+            fullnumerics::detail::Karatsuba::MulHiThreshold = round % 2 == 0 ? savedHi : 8 + (int)(rng() % 40); fullnumerics::detail::NewtonDivision::WrapLowPercent = wrapLows[rng() % 4];
             size_t lb = 1 + rng() % 120, la = lb + rng() % 300;
             auto a = shaped(la), b = shaped(lb);
             int kind = (int)(rng() % 4);
@@ -1575,14 +1575,14 @@ void NewtonDivide()
             }
             if (a.size() < b.size()) continue;
             std::vector<uint64_t> q(a.size() - b.size() + 1, 0xDEADBEEFDEADBEEFull);
-            fullnumerics::NewtonDivision::Quotient(a, b, q);
+            fullnumerics::detail::NewtonDivision::Quotient(a, b, q);
             mpz_tdiv_q(eq.v, ma.v, mb.v);
             mpz_import(gq.v, q.size(), 1, 8, 0, 0, q.data());
             CHECK(mpz_cmp(eq.v, gq.v) == 0, "Newton quotient kind " + std::to_string(kind) + " " + std::to_string(a.size()) + "/" + std::to_string(b.size()));
         }
-        fullnumerics::NewtonDivision::Split = savedSplit;
-        fullnumerics::NewtonDivision::InverseBase = savedBase;
-        fullnumerics::NewtonDivision::CyclicFrom = savedCyclic;
+        fullnumerics::detail::NewtonDivision::Split = savedSplit;
+        fullnumerics::detail::NewtonDivision::InverseBase = savedBase;
+        fullnumerics::detail::NewtonDivision::CyclicFrom = savedCyclic;
     }
 
     for (int round = 0; round < 300; round++)
@@ -1590,8 +1590,8 @@ void NewtonDivide()
         size_t s = 1 + rng() % 200;
         auto d = shaped(s);
         d[0] |= 1ull << 63;
-        fullnumerics::Karatsuba::MulHiThreshold = round % 2 == 0 ? savedHi : 8 + (int)(rng() % 40); fullnumerics::NewtonDivision::WrapLowPercent = wrapLows[rng() % 4];
-        auto inv = fullnumerics::NewtonDivision::Inverse(d, bases[rng() % 7], rng() % 2 ? (size_t)1 << 30 : 8 + rng() % 56);
+        fullnumerics::detail::Karatsuba::MulHiThreshold = round % 2 == 0 ? savedHi : 8 + (int)(rng() % 40); fullnumerics::detail::NewtonDivision::WrapLowPercent = wrapLows[rng() % 4];
+        auto inv = fullnumerics::detail::NewtonDivision::Inverse(d, bases[rng() % 7], rng() % 2 ? (size_t)1 << 30 : 8 + rng() % 56);
         Mpz md, exact, got;
         mpz_import(md.v, d.size(), 1, 8, 0, 0, d.data());
         mpz_set_ui(exact.v, 1);
@@ -1602,9 +1602,9 @@ void NewtonDivide()
         mpz_abs(got.v, got.v);
         CHECK(mpz_cmp_ui(got.v, 4) <= 0, "Newton inverse s " + std::to_string(s));
     }
-    fullnumerics::Karatsuba::MulHiThreshold = savedHi;
-    fullnumerics::NewtonDivision::HighHalves = savedHalves;
-    fullnumerics::NewtonDivision::WrapLowPercent = savedWrapLow;
+    fullnumerics::detail::Karatsuba::MulHiThreshold = savedHi;
+    fullnumerics::detail::NewtonDivision::HighHalves = savedHalves;
+    fullnumerics::detail::NewtonDivision::WrapLowPercent = savedWrapLow;
 }
 
 // And into a reused result when the top words cancel (a's and b's disjoint there): the result's
@@ -1625,7 +1625,7 @@ void AndLeadingZeros()
                     wb[ib] = ~wa[ia];
                     if (ib == 0) wb[0] |= 1;   // keep b's top word nonzero
                 }
-                FullInt a(false, fullnumerics::CSpan(wa)), b(false, fullnumerics::CSpan(wb));
+                FullInt a(false, fullnumerics::detail::CSpan(wa)), b(false, fullnumerics::detail::CSpan(wb));
                 Mpz ma, mb, e;
                 ToMpz(a, ma.v);
                 ToMpz(b, mb.v);
@@ -1664,7 +1664,7 @@ void ToStringShapes()
             size_t cnt = 0;
             std::vector<uint64_t> words((mpz_sizeinbase(e.v, 2) + 63) / 64 + 1);
             mpz_export(words.data(), &cnt, 1, 8, 0, 0, e.v);
-            FullInt a(mpz_sgn(e.v) < 0, fullnumerics::CSpan(words.data(), cnt));
+            FullInt a(mpz_sgn(e.v) < 0, fullnumerics::detail::CSpan(words.data(), cnt));
             buf = mpz_get_str(nullptr, 10, e.v);
             CHECK(a.ToString() == buf, "ToString " + std::to_string(n) + " words shape " + std::to_string(shape));
             void (*freefunc)(void*, size_t);
@@ -1716,7 +1716,7 @@ void ShiftLeftIntoAll()
             std::vector<uint64_t> w(la);
             for (auto& x : w) x = rng();
             w[0] = shift % 3 == 0 ? 1 + (rng() & 0xFF) : w[0] | 1ull << 63;
-            FullInt a(shift % 2 == 0, fullnumerics::CSpan(w));
+            FullInt a(shift % 2 == 0, fullnumerics::detail::CSpan(w));
             Mpz ma, e;
             ToMpz(a, ma.v);
             mpz_mul_2exp(e.v, ma.v, shift);
@@ -1744,7 +1744,7 @@ void ShiftIntoLengths()
                 std::vector<uint64_t> w(la);
                 for (auto& x : w) x = rng();
                 w[0] = shape & 1 ? 1 + (rng() & 0xFF) : w[0] | 1ull << 63;
-                FullInt a((shape & 2) != 0, fullnumerics::CSpan(w));
+                FullInt a((shape & 2) != 0, fullnumerics::detail::CSpan(w));
                 Mpz ma, e;
                 ToMpz(a, ma.v);
                 std::string ctx = std::to_string(la) + " by " + std::to_string(shift) + " shape " + std::to_string(shape);
@@ -1805,7 +1805,7 @@ void AddSubIntoShapes()
         else if (shape == 4) { for (auto& x : wa) x = 0; la = 1; wa.resize(1); }   // zero
         if (wa[0] == 0 && la > 1) wa[0] = 1;
         if (wb[0] == 0 && lb > 1) wb[0] = 1;
-        FullInt a(rng() & 1, fullnumerics::CSpan(wa)), b(rng() & 1, fullnumerics::CSpan(wb));
+        FullInt a(rng() & 1, fullnumerics::detail::CSpan(wa)), b(rng() & 1, fullnumerics::detail::CSpan(wb));
         Mpz ma, mb, e;
         ToMpz(a, ma.v);
         ToMpz(b, mb.v);
@@ -1919,14 +1919,14 @@ void DecimalByHalves()
         texts.push_back(t);
     }
 
-    int savedTo = fullnumerics::DecimalConversion::ToStringThreshold, savedParse = fullnumerics::DecimalConversion::ParseThreshold;
-    int savedPrepared = fullnumerics::DecimalConversion::PreparedFrom;
+    int savedTo = fullnumerics::detail::DecimalConversion::ToStringThreshold, savedParse = fullnumerics::detail::DecimalConversion::ParseThreshold;
+    int savedPrepared = fullnumerics::detail::DecimalConversion::PreparedFrom;
     for (auto [to, parse] : { std::pair{ savedTo, savedParse }, std::pair{ 2, 20 }, std::pair{ 3, 39 }, std::pair{ 5, 100 } })
     {
-        fullnumerics::DecimalConversion::ToStringThreshold = to;
-        fullnumerics::DecimalConversion::ParseThreshold = parse;
+        fullnumerics::detail::DecimalConversion::ToStringThreshold = to;
+        fullnumerics::detail::DecimalConversion::ParseThreshold = parse;
         // small thresholds: the division by prepared powers from small powers too
-        fullnumerics::DecimalConversion::PreparedFrom = to == savedTo ? savedPrepared : 2 + to;
+        fullnumerics::detail::DecimalConversion::PreparedFrom = to == savedTo ? savedPrepared : 2 + to;
         for (auto& t : texts)
         {
             if (to != savedTo && t.size() > 5000) continue;
@@ -1941,9 +1941,9 @@ void DecimalByHalves()
             }
         }
     }
-    fullnumerics::DecimalConversion::ToStringThreshold = savedTo;
-    fullnumerics::DecimalConversion::ParseThreshold = savedParse;
-    fullnumerics::DecimalConversion::PreparedFrom = savedPrepared;
+    fullnumerics::detail::DecimalConversion::ToStringThreshold = savedTo;
+    fullnumerics::detail::DecimalConversion::ParseThreshold = savedParse;
+    fullnumerics::detail::DecimalConversion::PreparedFrom = savedPrepared;
 }
 
 }  // namespace
@@ -2043,7 +2043,7 @@ static void CompareKernels()
                 }
                 CHECK(Fullint64CompareWIN(a.data(), b.data(), n, n) == expect, "Compare kernel");
 #if FULLINT_X64
-                if (fullnumerics::Cpu::Has(fullnumerics::Cpu::Avx2))
+                if (fullnumerics::detail::Cpu::Has(fullnumerics::detail::Cpu::Avx2))
                     CHECK(Fullint64CompareWIN_avx2(a.data(), b.data(), n, n) == expect, "CompareAvx2 kernel");
                 CHECK(Fullint64CmpNWIN(a.data(), b.data(), n) == expect, "CmpN kernel");
                 // the whole compare on the objects (x64: CmpObj): both signs, and mixed signs
@@ -2051,12 +2051,12 @@ static void CompareKernels()
                 {
                     bool na = sg & 1, nb = (sg >> 1) & 1;
                     if (a[0] == 0 || b[0] == 0) continue;   // normalized numbers only
-                    FullInt fa(na, fullnumerics::CSpan(a)), fb(nb, fullnumerics::CSpan(b));
+                    FullInt fa(na, fullnumerics::detail::CSpan(a)), fb(nb, fullnumerics::detail::CSpan(b));
                     int want = na != nb ? (na ? -1 : 1) : (na ? -expect : expect);
                     CHECK(fullnumerics::detail::FullIntEngine::Compare(fa, fb) == want, "Compare objects");
                 }
 #elif FULLINT_X86
-                if (fullnumerics::Cpu::Has(fullnumerics::Cpu::Sse2))
+                if (fullnumerics::detail::Cpu::Has(fullnumerics::detail::Cpu::Sse2))
                     CHECK(Fullint64CompareWIN_sse2(a.data(), b.data(), n, n) == expect, "CompareSse2 kernel");
 #endif
             }
@@ -2520,7 +2520,7 @@ void KernelVersionsCheck()
     for (const auto& s : Tuning::Settings())
     {
         if (s.Names == nullptr) continue;
-        CHECK(s.Value() == fullnumerics::KernelChoice::Auto, std::string("auto by default: ") + s.Name);
+        CHECK(s.Value() == fullnumerics::detail::KernelChoice::Auto, std::string("auto by default: ") + s.Name);
         for (int v = s.Min; v <= s.Max; v++)
         {
             std::string name = Tuning::Format(s, v), error;
@@ -2536,7 +2536,7 @@ void KernelVersionsCheck()
             for (int n : { 1, 2, 3, 5, 8, 17, 40, 130 })
                 CheckPair(RandomValue(2 * n + 3), RandomValue(n));
         }
-        s.SetValue(fullnumerics::KernelChoice::Auto);
+        s.SetValue(fullnumerics::detail::KernelChoice::Auto);
     }
     std::string error;
     CHECK(!Tuning::SetText("kmul", "fast", &error) && error.find("fast") != std::string::npos, "kmul = fast: " + error);
@@ -2576,22 +2576,22 @@ void TuningCheck()
 
     // the profile: the own section applies, the others and unknown names are skipped
     std::string sec = Tuning::Section();
-    int kara = fullnumerics::Karatsuba::Threshold, toom3 = fullnumerics::Karatsuba::Toom3Threshold;
+    int kara = fullnumerics::detail::Karatsuba::Threshold, toom3 = fullnumerics::detail::Karatsuba::Toom3Threshold;
     std::string text = "# test\ncpu = " + Tuning::CpuId() + "\n\n[net-x64]\nkara = 999\n\n[" + sec
         + "]\nkara = 33   # comment\ntoom3=301\nfuture = 5\n";
     std::string error;
     CHECK(Tuning::LoadText(text, &error), "LoadText: " + error);
-    CHECK(fullnumerics::Karatsuba::Threshold == 33 && fullnumerics::Karatsuba::Toom3Threshold == 301, "LoadText applies its section");
+    CHECK(fullnumerics::detail::Karatsuba::Threshold == 33 && fullnumerics::detail::Karatsuba::Toom3Threshold == 301, "LoadText applies its section");
 
     // the products stay right with the loaded thresholds
     for (int n : { 40, 400, 1000 })
         CheckPair(RandomValue(n), RandomValue(n));
 
     // refused as a whole: out of range, not a number, another CPU, a broken line
-    CHECK(!Tuning::LoadText("[" + sec + "]\nkara = 40\ntoom3 = 1\n", &error) && fullnumerics::Karatsuba::Threshold == 33, "out of range refuses all");
+    CHECK(!Tuning::LoadText("[" + sec + "]\nkara = 40\ntoom3 = 1\n", &error) && fullnumerics::detail::Karatsuba::Threshold == 33, "out of range refuses all");
     CHECK(!Tuning::LoadText("[" + sec + "]\nkara = 4x\n", &error), "not a number");
     if (Tuning::CpuId() != "unknown")
-        CHECK(!Tuning::LoadText("cpu = Some Other CPU\n[" + sec + "]\nkara = 40\n", &error) && fullnumerics::Karatsuba::Threshold == 33, "another CPU");
+        CHECK(!Tuning::LoadText("cpu = Some Other CPU\n[" + sec + "]\nkara = 40\n", &error) && fullnumerics::detail::Karatsuba::Threshold == 33, "another CPU");
     CHECK(!Tuning::LoadText("[" + sec + "]\nkara\n", &error), "a line without =");
 
     // Save: the own section rewritten, the others kept; then Load gives the same values
@@ -2608,14 +2608,14 @@ void TuningCheck()
     }
     CHECK(saved.find("# mine") != std::string::npos && saved.find("kara = 64   # keep") != std::string::npos, "Save keeps the other sections");
     CHECK(saved.find("kara = 7") == std::string::npos && saved.find("kara = 33") != std::string::npos, "Save rewrites its own section");
-    fullnumerics::Karatsuba::Threshold = kara;
-    fullnumerics::Karatsuba::Toom3Threshold = toom3;
-    CHECK(Tuning::Load(path, &error) && fullnumerics::Karatsuba::Threshold == 33 && fullnumerics::Karatsuba::Toom3Threshold == 301, "Load after Save: " + error);
+    fullnumerics::detail::Karatsuba::Threshold = kara;
+    fullnumerics::detail::Karatsuba::Toom3Threshold = toom3;
+    CHECK(Tuning::Load(path, &error) && fullnumerics::detail::Karatsuba::Threshold == 33 && fullnumerics::detail::Karatsuba::Toom3Threshold == 301, "Load after Save: " + error);
     std::remove(path);
     CHECK(!Tuning::Load(path, &error), "Load: no file");
 
-    fullnumerics::Karatsuba::Threshold = kara;
-    fullnumerics::Karatsuba::Toom3Threshold = toom3;
+    fullnumerics::detail::Karatsuba::Threshold = kara;
+    fullnumerics::detail::Karatsuba::Toom3Threshold = toom3;
 
     // the tuner, one setting, quick: it runs, the value stays in range, its own check passes
     Tuning::TuneOptions options;
@@ -2625,8 +2625,8 @@ void TuningCheck()
     options.Log = [&](const std::string&) { lines++; };
     CHECK(Tuning::Tune(options, &error), "Tune: " + error);
     CHECK(lines > 2, "Tune logs");
-    CHECK(fullnumerics::Karatsuba::Threshold >= 2, "Tune: kara in range");
-    fullnumerics::Karatsuba::Threshold = kara;
+    CHECK(fullnumerics::detail::Karatsuba::Threshold >= 2, "Tune: kara in range");
+    fullnumerics::detail::Karatsuba::Threshold = kara;
 
     // EnsureProfile: tunes and saves when there is no profile of this CPU with this section, loads
     // one that is there, replaces another CPU's, keeps another library's section, refuses a broken one
@@ -2647,9 +2647,9 @@ void TuningCheck()
         std::remove(path);
         CHECK(Tuning::EnsureProfile(path, quick, &tuned, &error) && tuned, "EnsureProfile, no file: " + error);
         CHECK(read().find(own) != std::string::npos, "EnsureProfile saved the section");
-        fullnumerics::Karatsuba::Threshold = 7;
+        fullnumerics::detail::Karatsuba::Threshold = 7;
         CHECK(Tuning::EnsureProfile(path, quick, &tuned, &error) && !tuned, "EnsureProfile, a profile: " + error);
-        CHECK(fullnumerics::Karatsuba::Threshold != 7, "EnsureProfile loaded it");
+        CHECK(fullnumerics::detail::Karatsuba::Threshold != 7, "EnsureProfile loaded it");
         if (Tuning::CpuId() != "unknown")
         {
             write("cpu = Some Other CPU\n" + own + "\nkara = 40\n");

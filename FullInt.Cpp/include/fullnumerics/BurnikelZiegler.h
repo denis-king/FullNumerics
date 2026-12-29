@@ -5,7 +5,7 @@
 #include <fullnumerics/FullIntCore.h>
 #include <fullnumerics/Settings.h>
 
-namespace fullnumerics {
+namespace fullnumerics::detail {   // internal: may change in any release
 
 struct BurnikelZiegler
 {
@@ -99,4 +99,4 @@ private:
     static size_t ScratchWords(size_t n, int threshold) { return 10 * n + 2 * (size_t)threshold + 128; }
 };
 
-}  // namespace fullnumerics
+}  // namespace fullnumerics::detail

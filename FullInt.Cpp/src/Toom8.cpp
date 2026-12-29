@@ -34,6 +34,7 @@
 #include <stdexcept>
 
 namespace fullnumerics {
+using namespace detail;
 
 namespace {
 

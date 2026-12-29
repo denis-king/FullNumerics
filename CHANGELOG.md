@@ -13,7 +13,13 @@ In progress: the changes on master since 1.0.0-preview.3.
 ### Breaking changes
 
 - .NET: `Divide(result, ...)` and `Remainder(result, ...)` name their operands `dividend` and `divisor`, as the other overloads (were `left`, `right`): only calls with named arguments change.
+- C++: the internal classes (`FullIntCore`, `Karatsuba`, `BurnikelZiegler`, `NewtonDivision`, `Cpu`, `KernelChoice`, `SettingsSnapshot`, ...) and the aliases `Span` / `CSpan` moved into `fullnumerics::detail`, as `FullIntEngine` before: `fullnumerics` holds the API alone ([the list](https://github.com/denis-king/FullNumerics/blob/master/docs/CPP_INSTALL.md)).
 - C++: a `RoundingMode` out of range throws `std::out_of_range` (was `std::invalid_argument`), as every other argument out of range.
+
+### Added
+
+- C++: `FULLINT_VERSION_PREVIEW` in `Version.h`, the preview's number (4; 999 in a release; undefined, so 0 in `#if`, before this version).
+- .NET: `dotnet pack` checks the public API against 1.0.0-preview.3: a member removed or changed by accident fails the build.
 
 ### Changed
 

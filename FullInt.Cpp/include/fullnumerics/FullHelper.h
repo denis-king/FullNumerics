@@ -12,7 +12,7 @@
 #include <intrin.h>
 #endif
 
-namespace fullnumerics {
+namespace fullnumerics::detail {   // internal: may change in any release
 
 struct FullHelper
 {
@@ -149,4 +149,8 @@ struct FullHelper
     }
 };
 
-}  // namespace fullnumerics
+}  // namespace fullnumerics::detail
+
+namespace fullnumerics {
+using detail::FullHelper;   // for FullDecimal.Cpp (BigMul), until it has its own
+}

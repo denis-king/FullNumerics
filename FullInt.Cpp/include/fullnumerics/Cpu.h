@@ -23,7 +23,7 @@
 #include <sys/auxv.h>
 #endif
 
-namespace fullnumerics {
+namespace fullnumerics::detail {   // internal: may change in any release
 
 struct Cpu
 {
@@ -202,4 +202,4 @@ struct KernelChoice
     }
 };
 
-}  // namespace fullnumerics
+}  // namespace fullnumerics::detail

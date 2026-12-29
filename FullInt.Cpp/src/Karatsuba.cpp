@@ -16,6 +16,7 @@
 #include <vector>
 
 namespace fullnumerics {
+using namespace detail;
 
 namespace {
 

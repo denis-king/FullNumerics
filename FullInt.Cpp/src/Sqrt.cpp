@@ -19,6 +19,7 @@
 
 namespace fullnumerics
 {
+using namespace detail;
 
 namespace
 {

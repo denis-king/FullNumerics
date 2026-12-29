@@ -193,13 +193,8 @@ docs/                documentation
 - **Done:** `1.0.0-preview.1` on NuGet, the C++ release archives, a vcpkg registry in this repository; `1.0.0-preview.2`: per-CPU tuning of the thresholds and kernel versions (in the background too), and the speed work of December (division, `Parse`, `ToString`, products; [docs/benchmarks/2026-12-18-preview2.md](docs/benchmarks/2026-12-18-preview2.md)).
 - **`1.0.0-preview.3`:** the API settled for 1.0 - number theory (`GreatestCommonDivisor`, `ExtendedGcd`, `ModInverse`, `ModPow` with an assembly Montgomery kernel, integer roots, Baillie-PSW primality, Jacobi, the half gcd), GMP's other integer functions, the bit operations, the decimal-scaling primitives for FullDecimal, the fixes of the December audit; NativeAOT checked in CI; the repository renamed FullNumerics ([docs/benchmarks/2026-12-26-preview3.md](docs/benchmarks/2026-12-26-preview3.md)).
 - **FullDecimal `0.1.0-preview.1`:** NuGet, C++ archives, the vcpkg port `fulldecimal`.
-- **Next previews:**
-  - the new functions at GMP's speed: GCD, the extended GCD, Jacobi and the roots at 16-256 words, the remainder by a word on long numbers, `IsPerfectPower` on long numbers, `ModPow` at 32-64 words, `Factorial`; and on ARM64;
-  - opt-in multithreading of long numbers - the NTT product, `ToString` / `Parse`, product trees, the prime search (an experiment: it pays from about 4096 words; the race against GMP stays single-threaded);
-  - primitives for a big float: operations on spans of words, for FullFloat ([design](docs/FULLFLOAT_DESIGN.md));
-  - kernels in several loop shapes per hot path, the tuner choosing among them on each CPU (what GMP built for one CPU still has over us);
-  - closing the ARM64 gaps to GMP;
-  - .NET native kernels on macOS (Apple Silicon) and Windows ARM64.
+- **Next, `1.0.0-preview.4`:** [the plan](docs/PLAN_PREVIEW4.md) - fixes, the number theory closer to GMP's speed, the square root of long numbers.
+- **After it:** opt-in multithreading of long numbers (an experiment: it pays from about 4096 words; the race against GMP stays single-threaded), operations on spans of words for FullFloat ([design](docs/FULLFLOAT_DESIGN.md)), the ARM64 gaps to GMP, several loop shapes per kernel with the tuner choosing, .NET native kernels on macOS (Apple Silicon) and Windows ARM64.
 - **1.0:** the stable release; the port in vcpkg's own catalog after that.
 - **FullFloat** (in this repository, in progress): the big binary float on those primitives.
 

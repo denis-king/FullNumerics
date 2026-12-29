@@ -12,6 +12,9 @@
 // Each cell: a batch of >= 3 ms, the minimum over rounds, the two sides interleaved.
 //
 // usage: fullint_bench_api [--ops add,mul,...] [--max N] [--cpu K (the core to pin to; default: Tuning::StrongCore)] [--set name=value ...] [--quick] [--net file.csv] [--csv file]
+//   the functions of an index (fact, fib, lucas, primorial, binom: a result of about n words) and
+//   prevprime, removef, divexact, lcm, sqrtrem are C++ against GMP only; nextprime / prevprime past
+//   16 words (up to 64, seconds an operation) run only when --ops names them
 //   --quick: 1 ms batches and 3 rounds - a fast "did it help" check, noisier than the full run
 #include <fullnumerics/BurnikelZiegler.h>
 #include <fullnumerics/FullInt.h>
@@ -22,6 +25,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -200,7 +204,7 @@ int main(int argc, char** argv)
 
     const int sizes[] = { 1, 2, 4, 8, 16, 32, 64, 128, 256, 1024, 4096, 16384, 65536 };
 
-    std::printf("FullInt kernels: %s\n", fullnumerics::Cpu::Describe());
+    std::printf("FullInt kernels: %s\n", fullnumerics::detail::Cpu::Describe());
     std::printf("CPU: %s\n", fullnumerics::Tuning::CpuId().c_str());
     if (benchCpu >= 0) std::printf("pinned to core %d\n", benchCpu);
     if (!fullnumerics::Tuning::EnvironmentError().empty())
@@ -215,7 +219,7 @@ int main(int argc, char** argv)
     if (withNet)
         std::printf("%-6s %6s  %10s  %18s  %18s  %18s\n", "op", "words", "GMP", "FullInt C++", "FullInt .NET", "BigInteger");
     else
-        std::printf("%-6s %6s  %10s  %18s\n", "op", "words", "GMP", "FullInt C++");
+        std::printf("%-9s %6s  %10s  %18s\n", "op", "words", "GMP", "FullInt C++");
 
     state = 42;
     for (int n : sizes)
@@ -224,7 +228,7 @@ int main(int argc, char** argv)
         auto wa = Words(n), wb = Words(n), wc = Words(2 * n);
         if (n > maxN) break;
 
-        FullInt a(false, fullnumerics::CSpan(wa)), b(false, fullnumerics::CSpan(wb)), c(false, fullnumerics::CSpan(wc)), a2(a);
+        FullInt a(false, fullnumerics::detail::CSpan(wa)), b(false, fullnumerics::detail::CSpan(wb)), c(false, fullnumerics::detail::CSpan(wc)), a2(a);
         mpz_t ga, gb, gc, ga2, gr;
         mpz_inits(ga, gb, gc, ga2, gr, nullptr);
         mpz_import(ga, wa.size(), 1, 8, 0, 0, wa.data());
@@ -257,7 +261,7 @@ int main(int argc, char** argv)
             }
             else
             {
-                std::printf("%-6s %6d  %10s  %18s\n", op, n, Fmt(g).c_str(), co);
+                std::printf("%-9s %6d  %10s  %18s\n", op, n, Fmt(g).c_str(), co);
             }
             std::fflush(stdout);
         };
@@ -306,6 +310,31 @@ int main(int argc, char** argv)
         row("todec", [&] { s = a.ToString(); }, [&] { mpz_get_str(gbuf.data(), 10, ga); s = std::string(gbuf.data()); });
         row("parse", [&] { r = FullInt::Parse(text); }, [&] { fresh([&](mpz_ptr t) { mpz_set_str(t, text.c_str(), 10); }); });
         row("gcd", [&] { r = fullnumerics::GreatestCommonDivisor(a, b); }, [&] { fresh([&](mpz_ptr t) { mpz_gcd(t, ga, gb); }); });
+        row("sqrtrem", [&] { r = fullnumerics::IntegerSqrtRem(c, ri); }, [&] { fresh([&](mpz_ptr t) { mpz_sqrtrem(t, gr, gc); }); });
+        row("lcm", [&] { r = fullnumerics::LeastCommonMultiple(a, b); }, [&] { fresh([&](mpz_ptr t) { mpz_lcm(t, ga, gb); }); });
+        {
+            FullInt product = a * b, power = a * fullnumerics::Pow(FullInt(3), 40);
+            mpz_t gp, gw, g3;
+            mpz_inits(gp, gw, g3, nullptr);
+            mpz_mul(gp, ga, gb);
+            mpz_ui_pow_ui(gw, 3, 40);
+            mpz_mul(gw, gw, ga);
+            mpz_set_ui(g3, 3);
+            row("divexact", [&] { r = fullnumerics::DivExact(product, b); }, [&] { fresh([&](mpz_ptr t) { mpz_divexact(t, gp, gb); }); });
+            row("removef", [&] { int64_t count; r = fullnumerics::RemoveFactor(power, FullInt(3), count); sink = (int)count; }, [&] { fresh([&](mpz_ptr t) { sink = (int)mpz_remove(t, gw, g3); }); });
+            mpz_clears(gp, gw, g3, nullptr);
+        }
+        {
+            // the index whose result has about 64n bits
+            double bits = 64.0 * n;
+            int fib = (int)(bits / 0.6942), half = std::max((int)(bits / 2), 1), prim = (int)(bits / 1.4427), fact = 2;
+            while (std::lgamma(fact + 1.0) < bits * 0.693147) fact += std::max(fact / 64, 1);
+            row("fact", [&] { r = fullnumerics::Factorial(fact); }, [&] { fresh([&](mpz_ptr t) { mpz_fac_ui(t, (unsigned long)fact); }); });
+            row("binom", [&] { r = fullnumerics::Binomial(FullInt(2 * half), half); }, [&] { fresh([&](mpz_ptr t) { mpz_bin_uiui(t, 2ul * (unsigned long)half, (unsigned long)half); }); });
+            row("fib", [&] { r = fullnumerics::Fibonacci(fib); }, [&] { fresh([&](mpz_ptr t) { mpz_fib_ui(t, (unsigned long)fib); }); });
+            row("lucas", [&] { r = fullnumerics::Lucas(fib); }, [&] { fresh([&](mpz_ptr t) { mpz_lucnum_ui(t, (unsigned long)fib); }); });
+            row("primorial", [&] { r = fullnumerics::Primorial(prim); }, [&] { fresh([&](mpz_ptr t) { mpz_primorial_ui(t, (unsigned long)prim); }); });
+        }
         if (n <= 64)   // an odd modulus of n words (a | 1), the exponent b: cubic, so short sizes only
         {
             FullInt mo = a | FullInt(1);
@@ -320,7 +349,10 @@ int main(int argc, char** argv)
             mpz_nextprime(gpr, ga);
             FullInt pr = fullnumerics::NextProbablePrime(a);
             row("isprimeP", [&] { sink = (int)fullnumerics::IsProbablePrime(pr); }, [&] { sink = mpz_probab_prime_p(gpr, 1); });
-            if (n <= 16) row("nextprime", [&] { r = fullnumerics::NextProbablePrime(a); }, [&] { fresh([&](mpz_ptr t) { mpz_nextprime(t, ga); }); });
+            if (n <= 16 || ops.find(",nextprime,") != std::string::npos) row("nextprime", [&] { r = fullnumerics::NextProbablePrime(a); }, [&] { fresh([&](mpz_ptr t) { mpz_nextprime(t, ga); }); });
+#if __GNU_MP_RELEASE >= 60300   // mpz_prevprime came with GMP 6.3
+            if (n <= 16 || ops.find(",prevprime,") != std::string::npos) row("prevprime", [&] { r = fullnumerics::PrevProbablePrime(a); }, [&] { fresh([&](mpz_ptr t) { mpz_prevprime(t, ga); }); });
+#endif
             mpz_clear(gpr);
             mpz_clear(gmo);
         }

@@ -37,6 +37,14 @@
     <PackageReleaseNotes>A preview before 1.0. Native kernels for win-x64, win-x86, linux-x64, linux-arm64 and linux-arm (ARMv7); the managed core everywhere else. Changes: https://github.com/denis-king/FullNumerics/blob/master/CHANGELOG.md</PackageReleaseNotes>
     <Copyright>Copyright (c) 2026 Denys Omelianenko</Copyright>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- `dotnet pack` compares the public API with this published version, on every target framework,
+         and the target frameworks with each other: a removed or changed member, or a renamed
+         parameter, fails the pack. An intended break goes into CompatibilitySuppressions.xml (dotnet
+         pack -p:ApiCompatGenerateSuppressionFile=true) and the CHANGELOG's "Breaking changes".
+         After a release: the baseline to it, the suppressions emptied. -->
+    <EnablePackageValidation>true</EnablePackageValidation>
+    <PackageValidationBaselineVersion>1.0.0-preview.3</PackageValidationBaselineVersion>
+    <ApiCompatEnableRuleCannotChangeParameterName>true</ApiCompatEnableRuleCannotChangeParameterName>
     <!-- not every public member has an XML comment yet -->
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <IncludeSymbols>true</IncludeSymbols>

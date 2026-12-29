@@ -55,7 +55,7 @@ int main(int argc, char** argv)
     bool toom4 = argc > 1 && std::strcmp(argv[1], "toom4") == 0;
     bool toom6 = argc > 1 && std::strcmp(argv[1], "toom6") == 0;
     bool toom = fft || toom4 || toom6 || (argc > 1 && std::strcmp(argv[1], "toom") == 0);
-    int kara = Karatsuba::Threshold, rounds = 7, cpu = 2;
+    int kara = fullnumerics::detail::Karatsuba::Threshold, rounds = 7, cpu = 2;
     for (int i = 1; i < argc; i++)
     {
         if (std::strcmp(argv[i], "--kara") == 0 && i + 1 < argc) kara = std::atoi(argv[++i]);
@@ -102,22 +102,22 @@ int main(int argc, char** argv)
         b[0] |= 1;
 
         std::vector<std::function<void()>> fs;
-        int t3 = Karatsuba::Toom3Threshold;
-        int t4 = Karatsuba::Toom4Threshold;
-        int t6 = Karatsuba::Toom6Threshold;
+        int t3 = fullnumerics::detail::Karatsuba::Toom3Threshold;
+        int t4 = fullnumerics::detail::Karatsuba::Toom4Threshold;
+        int t6 = fullnumerics::detail::Karatsuba::Toom6Threshold;
         constexpr int off = 1 << 30;
-        if (fft) fs.push_back([&] { Karatsuba::Multiply(a, b, r, kara, t3, t4, t6, off); });
-        else if (toom6) fs.push_back([&] { Karatsuba::Multiply(a, b, r, kara, t3, t4, off, off); });
-        else if (toom4) fs.push_back([&] { Karatsuba::Multiply(a, b, r, kara, t3, off, off, off); });
-        else if (toom) fs.push_back([&] { Karatsuba::Multiply(a, b, r, kara, off, off, off, off); });
-        else fs.push_back([&] { FullIntCore::Mult(a, b, r); });
+        if (fft) fs.push_back([&] { fullnumerics::detail::Karatsuba::Multiply(a, b, r, kara, t3, t4, t6, off); });
+        else if (toom6) fs.push_back([&] { fullnumerics::detail::Karatsuba::Multiply(a, b, r, kara, t3, t4, off, off); });
+        else if (toom4) fs.push_back([&] { fullnumerics::detail::Karatsuba::Multiply(a, b, r, kara, t3, off, off, off); });
+        else if (toom) fs.push_back([&] { fullnumerics::detail::Karatsuba::Multiply(a, b, r, kara, off, off, off, off); });
+        else fs.push_back([&] { fullnumerics::detail::FullIntCore::Mult(a, b, r); });
         for (int t : thresholds)
         {
-            if (fft) fs.push_back([&, t] { Karatsuba::Multiply(a, b, r, kara, t3, t4, t6, t); });
-            else if (toom6) fs.push_back([&, t] { Karatsuba::Multiply(a, b, r, kara, t3, t4, t, off); });
-            else if (toom4) fs.push_back([&, t] { Karatsuba::Multiply(a, b, r, kara, t3, t, off, off); });
-            else if (toom) fs.push_back([&, t] { Karatsuba::Multiply(a, b, r, kara, t, off, off, off); });
-            else fs.push_back([&, t] { Karatsuba::Multiply(a, b, r, t, off, off, off, off); });
+            if (fft) fs.push_back([&, t] { fullnumerics::detail::Karatsuba::Multiply(a, b, r, kara, t3, t4, t6, t); });
+            else if (toom6) fs.push_back([&, t] { fullnumerics::detail::Karatsuba::Multiply(a, b, r, kara, t3, t4, t, off); });
+            else if (toom4) fs.push_back([&, t] { fullnumerics::detail::Karatsuba::Multiply(a, b, r, kara, t3, t, off, off); });
+            else if (toom) fs.push_back([&, t] { fullnumerics::detail::Karatsuba::Multiply(a, b, r, kara, t, off, off, off); });
+            else fs.push_back([&, t] { fullnumerics::detail::Karatsuba::Multiply(a, b, r, t, off, off, off, off); });
         }
 
         std::vector<long long> iters;

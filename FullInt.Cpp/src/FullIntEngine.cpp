@@ -24,6 +24,7 @@
 #endif
 
 namespace fullnumerics {
+using namespace detail;
 
 // a few words zeroed / copied in place: MSVC turns the plain loops into memset / memcpy calls, whose
 // entry outweighs a few words; long runs still use them. Two words a store (SSE2; the plain loops

@@ -9,7 +9,7 @@
 
 #include <atomic>
 
-namespace fullnumerics {
+namespace fullnumerics::detail {   // internal: may change in any release
 
 // What the built-in defaults depend on: the core type (ARM64 narrow), NEON (ARMv7), AVX2 (the NTT
 // kernels on x64 / x86). CpuKind{}: the conservative kind - wide cores, no NEON, no AVX2 - whose
@@ -92,4 +92,4 @@ struct SnapshotField
     }
 };
 
-}  // namespace fullnumerics
+}  // namespace fullnumerics::detail

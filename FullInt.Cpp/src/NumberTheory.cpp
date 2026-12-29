@@ -24,6 +24,7 @@
 
 namespace fullnumerics
 {
+using namespace detail;
 
 bool IsPerfectSquare(const FullInt& value);   // Sqrt.cpp
 namespace detail

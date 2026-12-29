@@ -21,6 +21,7 @@
 #include <stdexcept>
 
 namespace fullnumerics {
+using namespace detail;
 
 #if FULLINT_TOOM_FUSED
 namespace {

@@ -162,7 +162,13 @@ As a subproject it builds the library only: no tests, no benchmarks, no install 
 
 ## Headers
 
-Every header in `include/fullnumerics` is installed, because `FullInt.h` includes the core (`FullIntCore.h`, `kernels.h`, `Cpu.h`, `FullHelper.h`). The API is `FullInt.h`; the others are internal and may change.
+Every header in `include/fullnumerics` is installed, because `FullInt.h` includes the core (`FullIntCore.h`, `kernels.h`, `Cpu.h`, `FullHelper.h`). The API is what those headers declare in the namespace `fullnumerics` itself:
+- `FullInt.h`: `FullInt`, `WordOrder`, the operators and the functions;
+- `RoundingMode.h`: `RoundingMode`;
+- `Tuning.h`: `Tuning` ([TUNING.md](TUNING.md): the names of the settings stay, their default values and the profile's format may change);
+- `Version.h`: `FULLINT_VERSION` and `FULLINT_VERSION_PREVIEW` (999 in a release).
+
+`fullnumerics::detail` and `kernels.h` are internal and may change in any release.
 
 ## Checking it
 

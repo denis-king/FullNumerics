@@ -47,6 +47,8 @@ enum class WordOrder
     MostSignificantFirst,    // words[0] is the most significant word (GMP order 1)
 };
 
+namespace detail   // internal: may change in any release
+{
 // Thresholds of the decimal conversion by halves (C# DecimalConversion)
 struct DecimalConversion
 {
@@ -117,6 +119,7 @@ struct WordBuffers
     static uint64_t* Allocate(uint32_t words, uint32_t* capacity);
     static void Free(uint64_t* p, uint32_t capacity) noexcept;
 };
+}  // namespace detail
 
 class FullInt
 {
@@ -141,7 +144,7 @@ public:
     }
 
     // sign + magnitude words (index 0 = most significant), as the C# (bool, ulong[]) constructor
-    FullInt(bool negative, CSpan magnitude);
+    FullInt(bool negative, std::span<const uint64_t> magnitude);
 
     explicit FullInt(std::string_view text);   // Parse
 
@@ -232,7 +235,7 @@ public:
     // A read-only view of the magnitude's words, most significant first, valid until the value
     // changes (GMP's mpz_limbs_read); Length() is their count (GetWordCount as uint32_t)
     uint32_t Length() const noexcept { return size_; }
-    CSpan Words() const noexcept { return CSpan(Data(), size_); }
+    std::span<const uint64_t> Words() const noexcept { return { Data(), size_ }; }
 
 private:
     friend class detail::FullIntEngine;
@@ -256,8 +259,8 @@ private:
     FULLINT_NOINLINE void Grow(uint32_t n)
     {
         uint32_t capacity;
-        uint64_t* p = WordBuffers::Allocate(n, &capacity);
-        if (IsHeap()) WordBuffers::Free(heap_, cap_);
+        uint64_t* p = detail::WordBuffers::Allocate(n, &capacity);
+        if (IsHeap()) detail::WordBuffers::Free(heap_, cap_);
         heap_ = p;
         cap_ = capacity;
     }
@@ -352,7 +355,7 @@ private:
 
     void Release() noexcept
     {
-        if (IsHeap()) WordBuffers::Free(heap_, cap_);
+        if (IsHeap()) detail::WordBuffers::Free(heap_, cap_);
         cap_ = InlineWords;
     }
 
@@ -647,7 +650,7 @@ inline void ShiftLeft(FullInt& result, const FullInt& a, int shift)
     // words 21 -> 17, 16 28 -> 19, 32 42 -> 27, 33 51 -> 27, 64 63 -> 37, 128 98 -> 70; GMP 25,
     // 30, 39, 40, 58, 92); anything else: the kernel jumps on to shiftLeftInto itself
     // (Fullint64ShlIntoGeneral) - a jump from here, no frame here
-    if (KernelChoice::LogicAvx2()) Fullint64ShlObjWIN_avx2(&result, &a, shift);
+    if (detail::KernelChoice::LogicAvx2()) Fullint64ShlObjWIN_avx2(&result, &a, shift);
     else Fullint64ShlObjWIN(&result, &a, shift);
 #elif FULLINT_GENERIC_KERNELS
     detail::FullIntEngine::shiftLeftInto(result, a, shift);   // no object kernels here
@@ -661,7 +664,7 @@ inline void ShiftLeft(FullInt& result, const FullInt& a, int shift)
         detail::FullIntEngine::shiftLeftInto(result, a, shift);
         return;
     }
-    if (KernelChoice::LogicAvx2())
+    if (detail::KernelChoice::LogicAvx2())
     {
         if (Fullint64ShlObjWIN_avx2(&result, &a, shift) != 0) detail::FullIntEngine::shiftLeftInto(result, a, shift);
         return;
@@ -678,7 +681,7 @@ inline void ShiftLeft(FullInt& result, const FullInt& a, int shift)
 inline void ShiftRight(FullInt& result, const FullInt& a, int shift)
 {
 #if defined(_M_X64) && defined(_WIN32)
-    if (KernelChoice::LogicAvx2())
+    if (detail::KernelChoice::LogicAvx2())
     {
         Fullint64ShrObjWIN_avx2(&result, &a, shift);   // not its case: it jumps on to the general function itself
         return;
@@ -686,7 +689,7 @@ inline void ShiftRight(FullInt& result, const FullInt& a, int shift)
 #elif FULLINT_X64
     // System V: from 8 words (the kernel's entry sets up a frame; under that shiftRightInto's own
     // loop is ahead: Zen 3 in Docker, 1-4 words 3-4 ns against 4-7 with the kernel)
-    if (a.Length() >= 8 && KernelChoice::LogicAvx2() && Fullint64ShrObjWIN_avx2(&result, &a, shift) == 0) return;
+    if (a.Length() >= 8 && detail::KernelChoice::LogicAvx2() && Fullint64ShrObjWIN_avx2(&result, &a, shift) == 0) return;
 #endif
     detail::FullIntEngine::shiftRightInto(result, a, shift);
 }

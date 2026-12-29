@@ -19,6 +19,7 @@
 
 namespace fullnumerics
 {
+using namespace detail;
 
 // The thresholds live in detail (not part of the API, tests move them through extern).
 namespace detail

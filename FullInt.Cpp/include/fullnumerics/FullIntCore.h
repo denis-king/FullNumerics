@@ -29,7 +29,7 @@
 #include <memory>
 #include <span>
 
-namespace fullnumerics {
+namespace fullnumerics::detail {   // internal: may change in any release
 
 using Span = std::span<uint64_t>;
 using CSpan = std::span<const uint64_t>;
@@ -503,4 +503,4 @@ private:
     static int Signs(bool negA, bool negB) noexcept { return (negA ? 1 : 0) | (negB ? 2 : 0); }
 };
 
-}  // namespace fullnumerics
+}  // namespace fullnumerics::detail

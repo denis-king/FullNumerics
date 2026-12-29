@@ -14,6 +14,7 @@
 
 namespace fullnumerics
 {
+using namespace detail;
 namespace detail
 {
 FullInt PrimeSearch(const FullInt& c, int dir);   // NumberTheory.cpp: the sieved prime search

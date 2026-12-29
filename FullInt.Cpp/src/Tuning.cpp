@@ -39,6 +39,7 @@
 #endif
 
 namespace fullnumerics {
+using namespace detail;
 
 // ---- the settings snapshot (Settings.h) -------------------------------------------------------
 

@@ -51,14 +51,14 @@ struct Tuning
         int Min, Max;          // the accepted range
         const char* About;
         const char* const* Names = nullptr;   // a kernel version's names by value (KernelChoice); nullptr: a threshold
-        int SettingsSnapshot::*Field = nullptr;   // a threshold: its field in a snapshot
+        int detail::SettingsSnapshot::*Field = nullptr;   // a threshold: its field in a snapshot
 
-        int Value() const noexcept { return Field ? SettingsSnapshot::Current().*Field : *Group; }
-        int In(const SettingsSnapshot& s) const noexcept { return Field ? s.*Field : *Group; }
+        int Value() const noexcept { return Field ? detail::SettingsSnapshot::Current().*Field : *Group; }
+        int In(const detail::SettingsSnapshot& s) const noexcept { return Field ? s.*Field : *Group; }
         // no check (the tools, the tests; Tuning::Set checks): a threshold publishes a new snapshot
         void SetValue(int v) const
         {
-            if (Field) SettingsSnapshot::Set([&](SettingsSnapshot& s) { s.*Field = v; });
+            if (Field) detail::SettingsSnapshot::Set([&](detail::SettingsSnapshot& s) { s.*Field = v; });
             else *Group = v;
         }
     };

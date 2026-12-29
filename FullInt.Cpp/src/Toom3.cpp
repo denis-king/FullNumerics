@@ -14,6 +14,7 @@
 #include <stdexcept>
 
 namespace fullnumerics {
+using namespace detail;
 
 #if FULLINT_X64
 namespace {

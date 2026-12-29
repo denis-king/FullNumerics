@@ -19,6 +19,12 @@ string(REGEX REPLACE ".*MAJOR ([0-9]+).*MINOR ([0-9]+).*PATCH ([0-9]+).*" "\\1.\
 if(NOT _fullint_v VERSION_EQUAL PROJECT_VERSION)
     message(FATAL_ERROR "include/fullnumerics/Version.h says ${_fullint_v}, project() says ${PROJECT_VERSION}")
 endif()
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/include/fullnumerics/Version.h" _fullint_p REGEX "^#define FULLINT_VERSION_PREVIEW ")
+string(REGEX REPLACE ".*PREVIEW ([0-9]+).*" "-preview.\\1" _fullint_p "${_fullint_p}")
+string(REPLACE "-preview.999" "" _fullint_p "${_fullint_p}")
+if(NOT _fullint_p STREQUAL FULLINT_VERSION_SUFFIX)
+    message(FATAL_ERROR "include/fullnumerics/Version.h says '${_fullint_p}' (FULLINT_VERSION_PREVIEW), FULLINT_VERSION_SUFFIX is '${FULLINT_VERSION_SUFFIX}'")
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
