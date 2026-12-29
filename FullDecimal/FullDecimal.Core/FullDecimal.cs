@@ -173,17 +173,12 @@ namespace FullNumerics
                 }
                 return new FullDecimal(hi, lo, (_ss & 1) != 0, scale);
             }
+            // the division's galloping strip (one division for k·10^z with z large), as C++: stripping by
+            // 19 digits at a time was quadratic (10^1000000 took 31 s; audit of 2026-12-29, I13)
             FullInt m = _big;
-            int zeros = 0;
-            while (scale - zeros > -MaxScale && FullInt.DivRem(null, m, 10UL) == 0)
-            {
-                // by up to 19 digits at a time once the first zero is seen
-                int step = 19;
-                while (step > 1 && (scale - zeros - step < -MaxScale || FullInt.DivRem(null, m, Compact96.Pow10[step]) != 0)) step--;
-                m = FullInt.DivRemByPow10(m, step).Quotient;
-                zeros += step;
-            }
-            return zeros == 0 ? this : FromMantissa(m, scale - zeros, copy: false);
+            long sc = scale;
+            StripZeros(ref m, ref sc, -MaxScale);
+            return sc == scale ? this : FromMantissa(m, (int)sc, copy: false);
         }
     }
 }

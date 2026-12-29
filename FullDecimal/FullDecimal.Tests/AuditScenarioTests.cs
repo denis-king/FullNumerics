@@ -265,6 +265,21 @@ public class AuditScenarioTests
         Assert.AreEqual("100.9999999999999999", S(Fast(() => FullDecimal.RootN(FullDecimal.Pow(101, 2000) - 1, 2000, 19, RoundingMode.Floor))));
     }
 
+    // audit of 2026-12-29, I13: the public StripTrailingZeros stripped 19 digits at a time (10^1000000: 31 s)
+    [TestMethod, Timeout(Limit)]
+    public void I13_StripTrailingZerosOfLongValues()
+    {
+        var p = D("1" + new string('0', 300000));
+        var r = Fast(() => p.StripTrailingZeros());
+        Assert.AreEqual("1E+300000", S(r));
+        var q = D("12" + new string('0', 200000) + "0.000");
+        Assert.AreEqual("1.2E+200002", S(Fast(() => q.StripTrailingZeros())));
+        var x = (FullDecimal)FullInt.Pow(5, 100000) * D("1" + new string('0', 150000));
+        var rx = Fast(() => x.StripTrailingZeros());
+        Assert.AreEqual(-150000, rx.Scale);
+        Assert.AreEqual(x, rx);
+    }
+
 #if NET8_0_OR_GREATER
     private static T GetE<T>() where T : System.Numerics.IFloatingPointConstants<T> => T.E;
     private static T GetPi<T>() where T : System.Numerics.IFloatingPointConstants<T> => T.Pi;

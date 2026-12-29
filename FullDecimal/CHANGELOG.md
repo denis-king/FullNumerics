@@ -15,6 +15,8 @@ The FullDecimal package (NuGet `FullDecimal`, C++ `FullDecimal::FullDecimal`, vc
   precision limit") on long arguments whose value is close to a short decimal: `Cos(Pi(3000))`,
   `Exp(Log(2, 1800))`, `Log(1 + 1E-1800)`, `RootN(Pow(1.01, 2000, 2000), 2000)`. The working precision
   limit counted only the digits asked for; it now counts the arguments' digits too (audit K2). C# and C++.
+- C#: `StripTrailingZeros()` of a long value was quadratic (10^300000: 1.5 s, 10^1000000: 31 s); it now
+  strips as the division does (7-17 ms), and so do `Pow`, `Log10` and `Log2`, which call it (audit I13).
 
 ## 0.1.0-preview.1
 
