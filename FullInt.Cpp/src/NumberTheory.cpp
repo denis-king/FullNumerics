@@ -327,30 +327,19 @@ bool StrongLucas(const FullInt& n)
     return false;
 }
 
-// 1: prime, 0: composite, -1: undecided (no factor below 1000 and value >= 10^6)
-int TrialDivision(const FullInt& value)
+// value of more than 64 bits: a factor below 1000
+bool HasSmallFactor(const FullInt& value)
 {
-    if (value.GetBitLength() <= 20)
-    {
-        uint64_t v = value.IsZero() ? 0 : LowWord(value);
-        if (v < 2) return 0;
-        for (uint64_t p : SmallPrimes())
-        {
-            if (p * p > v) return 1;
-            if (v % p == 0) return v == p ? 1 : 0;
-        }
-        return v < 1000000 ? 1 : -1;   // 997² < 10^6 <= 1009²
-    }
-    if (value.IsEven()) return 0;
+    if (value.IsEven()) return true;
     for (const auto& group : Groups())
     {
         uint64_t prod = 1;
         for (uint64_t q : group) prod *= q;
         uint64_t m = DivRem(nullptr, value, prod);
         for (uint64_t q : group)
-            if (m % q == 0) return 0;
+            if (m % q == 0) return true;
     }
-    return -1;
+    return false;
 }
 
 // one word: Miller-Rabin to the seven bases that decide every n below 2^64 (Sinclair's set)
@@ -398,8 +387,7 @@ bool ProbablePrime(const FullInt& value, int rounds)
 {
     if (value.IsNegative()) return false;
     if (value.Length() == 1) return IsPrimeWord(LowWord(value));   // exact: rounds add nothing
-    int t = TrialDivision(value);
-    if (t >= 0) return t == 1;
+    if (HasSmallFactor(value)) return false;
     if (!StrongProbable(value, FullInt(2))) return false;
     if (IsPerfectSquare(value)) return false;
     if (!StrongLucas(value)) return false;

@@ -35,6 +35,9 @@ namespace FullNumerics
         [DllImport(dll, EntryPoint = "Fullint64DivExactWIN"), SuppressGCTransition]
         private static extern unsafe ulong Fullint64DivExactWIN_Fast(ulong* a, ulong* q, int len, ulong d);
 
+        [DllImport(dll)]
+        internal static extern int Fullint64KernelsVersion();   // FullIntCoreFactory
+
         // short calls without the GC transition (it costs more than the work there); long ones keep
         // it, so a collection is not held up for their whole length
         [DllImport(dll, EntryPoint = "Fullint64AddNWIN"), SuppressGCTransition]

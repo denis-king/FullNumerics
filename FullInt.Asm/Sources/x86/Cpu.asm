@@ -63,6 +63,11 @@ ENTRY Fullint64CpuFeatures
 	pop ebx
 	ret
 
+; int Fullint64KernelsVersion(void): the version of the exported set, as x64/Cpu.asm
+ENTRY Fullint64KernelsVersion
+	mov eax, 1
+	ret
+
 ; the file ends on a 64-byte boundary (the section align=64): the code linked after it keeps
 ; its alignment whatever changes here
 	align 64, int3

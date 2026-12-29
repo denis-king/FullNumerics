@@ -384,7 +384,7 @@ ENTRY Fullint64MontMulWIN_adx
 	lea r8, [r11 - 1]           ; -n
 	xor eax, eax
 	mov [rsp], rax
-	; row 1 runs words 1 .. n-1 in the loop (n - 1 >= 1), row 2 words 2 .. n-1 (none when n = 2):
+	; row 1 runs words 1 .. n-1 in the loop, row 2 words 2 .. n-1 (n >= 17 here):
 	; groups of four entered at the step (4 - count) mod 4, the index from -(count + that)
 	mov rax, r8
 	neg rax                     ; n
@@ -400,9 +400,6 @@ ENTRY Fullint64MontMulWIN_adx
 	neg r10
 	mov [rsp + 8], r10
 	lea r10, [rax - 2]          ; row 2's count
-	lea rdx, [rel .row2end]
-	test r10, r10
-	jz .noloop2
 	mov rcx, r10
 	neg rcx
 	and rcx, 3
@@ -411,7 +408,6 @@ ENTRY Fullint64MontMulWIN_adx
 	add rdx, r11
 	add r10, rcx
 	neg r10
-.noloop2:
 	mov [rsp + 24], r10
 	mov [rsp + 32], rdx
 

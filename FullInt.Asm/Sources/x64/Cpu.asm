@@ -60,6 +60,14 @@ Fullint64CpuFeatures:
 	pop rbx
 	ret
 
+; int Fullint64KernelsVersion(void): the version of the exported set (the entries and their arguments).
+; The .NET core asks for it at start-up and takes the managed core when it is not the one it was built
+; with (FullIntCoreFactory.KernelsVersion). Raised in x64, x86, arm64 and arm32 at once.
+global Fullint64KernelsVersion
+Fullint64KernelsVersion:
+	mov eax, 1
+	ret
+
 ; the file ends on a 64-byte boundary (the section align=64): the code linked after it keeps
 ; its alignment whatever changes here
 	align 64, int3

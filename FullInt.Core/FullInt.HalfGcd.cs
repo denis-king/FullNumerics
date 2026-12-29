@@ -349,10 +349,20 @@ namespace FullNumerics
         //   d = 0, v odd: (v/u) = ±(u/v) = ±(r/v) (- when both are 3 mod 4): d = 0
         //   d = 0, v even (r odd): (v/u) = f·(v/r), f = (2/u)(2/r)·ε(w, u)ε(w, r) when v = 2w, w odd
         //     (ε(x, y) = - when both are 3 mod 4), f = 1 when 4 divides v (u ≡ r mod v): d = 1
-        // Everything from u, v, q mod 8 - and the residues of the whole numbers mod 8 follow from the
+        // Everything follows from u, v, q mod 8, and the residues of the whole numbers mod 8 from the
         // steps alone, so the half gcd's recursion on top parts carries the state as it finds the
-        // quotients (they are the whole numbers' while its margin holds; a normalization that had to
-        // act marks the state broken, and the caller goes back to its copy).
+        // quotients. Why the answer is right although those quotients come from top parts:
+        //   - each identity above holds for any q >= 1 as long as u, v > 0 and r >= 0 (r > 0 where it
+        //     becomes a modulus: it is odd there). q need not be Euclid's own quotient;
+        //   - the steps q1..qk took the whole numbers (a, b) to (a', b'), so the pair after i steps is
+        //     [q(i+1) 1; 1 0]·...·[qk 1; 1 0]·(a', b'), a product of non-negative matrices. With
+        //     a' >= b' >= 0 (then a' > 0: the determinant is ±1 and (a, b) is not 0) and all q >= 1
+        //     every pair before the last has u >= a' > 0 and v > 0, and r is the next pair's v;
+        //   - q >= 1 everywhere: a quotient is always taken from a pair in order (u >= v), and
+        //     algorithm L keeps one only when it is the floor over the whole interval of its pair;
+        //   - a' >= b' >= 0 at a level is exactly "Normalize did nothing" there. When it acted, the
+        //     state is marked broken and the caller goes back to its copy.
+        // So an unbroken state is right whatever the margins are; they only keep it from breaking.
         internal sealed class JacobiTrack
         {
             internal int U, V, D, S = 1;
@@ -402,7 +412,7 @@ namespace FullNumerics
                     FullInt su = u, sv = v;
                     var st = t.Copy();
                     Reduce(ref u, ref v, t, false);
-                    // a normalization that acted, or residues that differ from the numbers': a step was off
+                    // a normalization acted (the residues always agree: a check of the code itself)
                     if (t.Broken || t.U != (int)(Low(u) & 7) || t.V != (int)(Low(v) & 7))
                     {
                         u = su; v = sv; t = st;   // a step was off: Lehmer's way from the copy

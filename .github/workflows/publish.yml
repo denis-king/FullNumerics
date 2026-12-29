@@ -38,7 +38,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
+  contents: read   # the jobs that write ask for it themselves
 
 jobs:
   check:
@@ -98,7 +98,7 @@ jobs:
       - name: A short-lived nuget.org key (Trusted Publishing)
         if: inputs.nuget
         id: login
-        uses: NuGet/login@v1
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841   # v1.2.0, by commit: it handles the key
         with:
           user: Denys.Omelianenko
       - name: dotnet nuget push
@@ -131,6 +131,8 @@ jobs:
     needs: publish
     if: inputs.cpp
     uses: ./.github/workflows/cpp-release.yml
+    permissions:
+      contents: write
     with:
       tag: v${{ inputs.version }}
       upload: true
@@ -140,6 +142,8 @@ jobs:
     needs: publish
     if: inputs.cpp
     uses: ./.github/workflows/vcpkg-registry.yml
+    permissions:
+      contents: write
     with:
       tag: v${{ inputs.version }}
 

@@ -12,9 +12,6 @@ is faster).
 | C++ operations in place on 2-7 words (the result is an operand) | at most 2-3 cycles over the same operation into another object |
 | `IntegerSqrt` at 10⁴-10⁵ digits and at 260-800 bits | not slower than `mpfr_sqrt` at 10⁴-10⁵ digits |
 | The remainder of `IntegerSqrtRem` and `DivRem` cheaper | at most 1.15x the operation without it (now 1.45x and 1.37x) |
-| A version export in the native libraries, checked at start-up (.NET) | an old library next to a new `FullInt.dll` gives the managed core, not an exception later |
-| The Jacobi symbol through the half gcd: the invariant written down; dead code removed | the derivation is in `FullInt.HalfGcd.cs` |
-| Workflows: `NuGet/login` pinned by commit, write permission only in the jobs that need it | |
 
 ## Gaps to GMP, by the size of the gap
 

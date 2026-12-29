@@ -17,6 +17,7 @@ Fullint64DivWIN_recip
 Fullint64DivQWIN_recip
 Fullint64ToDecStringWIN_recip
 Fullint64CpuFeatures
+Fullint64KernelsVersion
 Fullint64AndWIN_sse2
 Fullint64OrWIN_sse2
 Fullint64XorWIN_sse2

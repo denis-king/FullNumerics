@@ -9,11 +9,11 @@
 #include <fullnumerics/Tuning.h>
 #include <gmp.h>
 
-namespace fullnumerics::detail { extern int GcdDoubleFrom, JacobiEuclidFrom, JacobiDoubleFrom, GcdHalfFrom, GcdLeafBits, ExtendedGcdHalfFrom, JacobiHalfFrom; }   // Gcd.cpp: the thresholds, moved by tests
+namespace fullnumerics::detail { extern int GcdDoubleFrom, JacobiDoubleFrom, GcdHalfFrom, GcdLeafBits, ExtendedGcdHalfFrom, JacobiHalfFrom; }   // Gcd.cpp: the thresholds, moved by tests
 namespace fullnumerics::detail { extern int ModPowMontgomeryUpTo, ModPowRedcFrom; }   // ModPow.cpp: Montgomery or plain, moved by a test
 namespace fullnumerics
 {
-using detail::GcdDoubleFrom, detail::JacobiEuclidFrom, detail::JacobiDoubleFrom, detail::GcdHalfFrom, detail::GcdLeafBits,
+using detail::GcdDoubleFrom, detail::JacobiDoubleFrom, detail::GcdHalfFrom, detail::GcdLeafBits,
     detail::ExtendedGcdHalfFrom, detail::JacobiHalfFrom, detail::ModPowMontgomeryUpTo, detail::ModPowRedcFrom;
 }
 
@@ -751,10 +751,9 @@ void PrimesAgainstGmp()
         ToMpz(n, mn.v);
         CHECK(JacobiSymbol(a, n) == mpz_jacobi(ma.v, mn.v), what);
     };
-    int savedEuclid = JacobiEuclidFrom, savedDouble = JacobiDoubleFrom;
-    for (int way = 0; way < 3; way++)   // along Euclid's sequence in two halves, in one; the linear steps
+    int savedDouble = JacobiDoubleFrom;
+    for (int way = 0; way < 2; way++)   // the passes in two halves, in one
     {
-    JacobiEuclidFrom = way < 2 ? 2 : 1 << 30;
     JacobiDoubleFrom = way == 0 ? 3 : 1 << 30;
     FullInt f0(1), f1(2);
     for (int i = 0; i < 2500; i++)
@@ -793,7 +792,6 @@ void PrimesAgainstGmp()
         jacobi(Abs(RandomValue(1)) << (int)(rng() % 64), n2, "JacobiSymbol two words, x even");
     }
     }
-    JacobiEuclidFrom = savedEuclid;
     JacobiDoubleFrom = savedDouble;
     for (int v = 0; v < 300000; v++)
     {

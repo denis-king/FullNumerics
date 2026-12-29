@@ -125,6 +125,9 @@ namespace FullNumerics
             else base.MultLow(a, b, r, lenA, lenB, n);
         }
 
+        [DllImport(dll, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int Fullint64KernelsVersion();   // FullIntCoreFactory
+
         private static int DetectCpuFeatures()
         {
             if (!CanRecip) return 0;   // FULLINT_CPU=baseline

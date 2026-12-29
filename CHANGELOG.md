@@ -19,13 +19,13 @@ In progress: the changes on master since 1.0.0-preview.3.
 ### Added
 
 - C++: `FULLINT_VERSION_PREVIEW` in `Version.h`, the preview's number (4; 999 in a release; undefined, so 0 in `#if`, before this version).
+- The native libraries carry the version of their entries, and .NET asks for it at start-up: a library of another version next to `FullInt.dll` gives the managed core (before, exceptions later: `EntryPointNotFoundException` in `ModPow` or a long product).
 - .NET: `dotnet pack` checks the public API against 1.0.0-preview.3: a member removed or changed by accident fails the build.
 
 ### Changed
 
 - `Pow` of ±2^j, `SetBit` and `FlipBit` build results past 2^31 bits (they threw `OverflowException`); the limit is the array's, 2^37 bits.
 - .NET: shifts, `And`, `Or`, `Xor` and `DivideByPow2` with the result among the operands work in the result's own array (each call made a new one): `x <<= 13` and back in place 1.5-2x as fast from 8 words, `DivideByPow2` of a negative value 4x and more. Shifts from 24 words only with 256-bit vectors.
-
 - `DivideByPow10` with a short quotient (from 100 words, C# and C++): the quotient found from the top words of the value and of 5^k alone, 10^k never built whole; the last power is kept per thread. 10 000 words down to 7 digits: C++ 8.9 µs -> 0.14, .NET 12.6 -> 0.18. The results are the same.
 - `DivideByPow10` with a long quotient (64 to 8191 words, C# and C++) as (|value| >> k) / 5^k, a divisor about 30 % shorter than 10^k: 1.1-1.4x as fast in C++, 1.05-1.5x in .NET. The results are the same.
 

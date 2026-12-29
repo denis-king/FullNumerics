@@ -28,14 +28,11 @@ namespace detail
 // below, 31-bit ones from the top 62 bits. Tests move it to run either way.
 int GcdDoubleFrom = 3;
 
-// the Jacobi symbol from this length along Euclid's remainder sequence (JacobiTrack's rule, the
-// gcd's passes with sure quotients, in two halves from JacobiDoubleFrom words); below, by the linear
-// steps. Tests move them.
-int JacobiEuclidFrom = 2;
+// the Jacobi symbol's passes along Euclid's remainder sequence (JacobiTrack's rule) in two halves
+// from this length. Tests move it.
 int JacobiDoubleFrom = 3;
 }  // namespace detail
 using detail::GcdDoubleFrom;
-using detail::JacobiEuclidFrom;
 using detail::JacobiDoubleFrom;
 
 
@@ -281,107 +278,6 @@ FullInt FromLsf(const Words& x, int n)
     return FullInt::FromWords(std::span<const uint64_t>(x.data(), (size_t)n), WordOrder::LeastSignificantFirst);
 }
 
-// ---- the Jacobi symbol, Lehmer's way (as Gcd.Jacobi in FullInt.Core/FullInt.Gcd.cs) ----
-//
-// s·(x/y) for y odd, x >= 0, by steps that are all linear in (x, y), so that they gather into
-// cofactors as the gcd's do:
-//   x >= y               x = x mod y
-//   x < y, x odd         the reciprocity law: (x/y) = ±(y/x) (- when both are 3 mod 4), swap
-//   x < y, x ≡ 0 mod 4   y = y mod x       ((x/y) has period x in y, and y stays odd)
-//   x < y, x ≡ 2 mod 4   y = y mod 4x      (period 4x), then once y < 4x:
-//                        x = y - x, odd   ((x/y) = (-1/y)·((y - x)/y): - when y ≡ 3 mod 4)
-// Each sign comes from the low bits, each quotient and comparison from the top ones: the steps are
-// taken from the top 62 bits - each kept only when the interval of the true value (the top bits ±
-// the cofactors' error) gives one answer - and applied to the whole numbers by one pass (Combine),
-// the low words followed exactly through the steps.
-
-// One pass of the steps from the top 62 bits; false when not one step could be told (then the
-// exact step). y odd, of two words or more.
-bool JacobiPass(Words& x, int& nx, Words& y, int& ny, Words& t1, Words& t2, int& s)
-{
-    int n = std::max(nx, ny);
-    const Words& top = nx > ny || (nx == ny && x[nx - 1] > y[ny - 1]) ? x : y;
-    int shift = (n - 1) * 64 + (64 - std::countl_zero(top[n - 1])) - 62;
-    // the top bits: x / 2^shift = xh + an error below ex = |ax| + |bx| (likewise y), with
-    // x = ax·X + bx·Y, y = ay·X + by·Y over the numbers at the pass's start
-    int64_t xh = (int64_t)Bits62(x, nx, shift), yh = (int64_t)Bits62(y, ny, shift);
-    if (xh < (int64_t(1) << 31) || yh < (int64_t(1) << 31)) return false;   // lengths far apart: the exact step
-    constexpr int64_t Cap = int64_t(Limit >> 2);
-    int64_t ax = 1, bx = 0, ay = 0, by = 1;
-    uint64_t lx = x[0], ly = y[0];
-    int sign = s, steps = 0;
-    auto abs = [](int64_t v) { return v < 0 ? -v : v; };
-    // c - q·a and d - q·b stay below 2^61 (|a|, |b|, |c|, |d| < 2^60): q·max(|a|, |b|) < 2^60
-    auto fits = [&](int64_t q, int64_t a, int64_t b)
-    {
-        int64_t m = std::max(abs(a), abs(b));
-        return ((uint64_t)q | (uint64_t)m) < (uint64_t(1) << 30) || q <= Cap / std::max<int64_t>(m, 1);
-    };
-    while (true)
-    {
-        int64_t ex = abs(ax) + abs(bx), ey = abs(ay) + abs(by);
-        int64_t xlo = xh - ex, ylo = yh - ey;
-        if (xlo < 1 || ylo < 1) break;
-        if (xh + ex < ylo)   // x < y for sure
-        {
-            if (lx & 1)   // reciprocity and swap
-            {
-                if ((lx & 3) == 3 && (ly & 3) == 3) sign = -sign;
-                std::swap(ax, ay);
-                std::swap(bx, by);
-                std::swap(xh, yh);
-                std::swap(lx, ly);
-            }
-            else
-            {
-                int64_t m = (lx & 3) == 0 ? 1 : 4;   // y mod x, or mod 4x
-                int64_t q = (yh + ey) / xlo / m;    // floor(floor(a / b) / m) = floor(a / bm), and 4x might not fit
-                if (q != (yh - ey) / (xh + ex) / m) break;
-                if (q >= 1)
-                {
-                    int64_t mq = m * q;
-                    if (!fits(mq, ax, bx)) break;
-                    ay -= mq * ax; by -= mq * bx; yh -= mq * xh; ly -= (uint64_t)mq * lx;
-                }
-                else   // x ≡ 2 mod 4, x < y < 4x: x = y - x
-                {
-                    ax = ay - ax; bx = by - bx; xh = yh - xh; lx = ly - lx;
-                    if ((ly & 3) == 3) sign = -sign;
-                }
-            }
-        }
-        else   // x = x mod y, when the quotient is sure
-        {
-            if (xlo < yh + ey) break;
-            int64_t q = (xh + ex) / ylo;
-            if (q != xlo / (yh + ey) || !fits(q, ay, by)) break;
-            ax -= q * ay; bx -= q * by; xh -= q * yh; lx -= (uint64_t)q * ly;
-        }
-        if (abs(ax) >= Cap || abs(bx) >= Cap || abs(ay) >= Cap || abs(by) >= Cap)
-            return false;   // never at 62 bits (the error stops a pass first): kept for safety
-        steps++;
-    }
-    if (steps == 0) return false;
-    // x' = |ax|·X - |bx|·Y in magnitude, y' = |by|·Y - |ay|·X: every value stays at most max(X, Y),
-    // so no row has two positive cofactors (but (1, 0) and (0, 1)) nor two negative
-    Combine(x, y, n, (uint64_t)abs(ax), (uint64_t)abs(bx), (uint64_t)abs(ay), (uint64_t)abs(by), t1, t2);
-    std::swap(x, t1);
-    std::swap(y, t2);
-    nx = Length(x, n + 1);
-    ny = Length(y, n + 1);
-    assert(x[0] == lx && y[0] == ly);
-    s = sign;
-    return true;
-}
-
-void Load(Words& w, const FullInt& v, int& n)
-{
-    Words vw = v.ToWords(WordOrder::LeastSignificantFirst);
-    std::fill(w.begin(), w.end(), 0);
-    std::copy(vw.begin(), vw.end(), w.begin());
-    n = Length(w, (int)vw.size());
-}
-
 // ---- the Jacobi symbol along Euclid's remainder sequence ----
 //
 // (u, v) -> (v, u - q·v) from (y, x mod y): the symbol follows from u, v and q mod 8 alone
@@ -533,48 +429,11 @@ namespace detail   // NumberTheory.cpp
 {
 int JacobiWords(uint64_t a, uint64_t n);
 
-// s·(x/y): x >= 0, y odd (little-endian words), by the linear steps
-int JacobiLinear(const std::vector<uint64_t>& xw, const std::vector<uint64_t>& yw, int s)
-{
-    size_t n = std::max(xw.size(), yw.size()) + 1;
-    Words x(n), y(n), t1(n), t2(n);
-    std::copy(xw.begin(), xw.end(), x.begin());
-    std::copy(yw.begin(), yw.end(), y.begin());
-    int nx = Length(x, (int)xw.size()), ny = Length(y, (int)yw.size());
-    while (ny > 1)
-    {
-        if (nx == 1 && x[0] == 0) return 0;   // y > 1
-        if (JacobiPass(x, nx, y, ny, t1, t2, s)) continue;
-        // the exact step: a large quotient, or the top bits too short to tell
-        FullInt xi = FromLsf(x, nx), yi = FromLsf(y, ny);
-        if (xi >= yi) xi %= yi;
-        else if (x[0] & 1)
-        {
-            if ((x[0] & 3) == 3 && (y[0] & 3) == 3) s = -s;
-            std::swap(xi, yi);
-        }
-        else if ((x[0] & 3) == 0) yi %= xi;
-        else if (yi > (xi << 2)) yi %= (xi << 2);
-        else
-        {
-            xi = yi - xi;
-            if ((y[0] & 3) == 3) s = -s;
-        }
-        Load(x, xi, nx);
-        Load(y, yi, ny);
-    }
-    if (nx == 1 && x[0] == 0) return y[0] == 1 ? s : 0;
-    uint64_t d = y[0], rem = 0;   // x mod y by words
-    for (int i = nx - 1; i >= 0; i--) FullHelper::Div128(rem, x[i], d, &rem);
-    return s * JacobiWords(rem, d);
-}
-
-// s·(x/y): x >= 0, y odd (little-endian words). From JacobiEuclidFrom words along Euclid's remainder
+// s·(x/y): x >= 0, y odd (little-endian words). Along Euclid's remainder
 // sequence (u, v) = (y, x mod y), the symbol followed by the state (see JacobiTable): the gcd's passes
 // with sure quotients; once v fits a word, (v/u) or (u/v) by words
 int JacobiLehmer(const std::vector<uint64_t>& xw, const std::vector<uint64_t>& yw, int s)
 {
-    if ((int)std::max(xw.size(), yw.size()) < JacobiEuclidFrom) return JacobiLinear(xw, yw, s);
     int ny = Length(yw, (int)yw.size());
     size_t n = (size_t)ny + 1;
     thread_local Words u, v, t1, t2;   // one set a thread, reused (no allocation once long enough)
@@ -751,10 +610,20 @@ bool GcdMatrix::Normalize(FullInt& a, FullInt& b)
 //   D = 0, v odd: (v/u) = ±(u/v) = ±(r/v) (- when both are 3 mod 4): D = 0
 //   D = 0, v even (r odd): (v/u) = f·(v/r), f = (2/u)(2/r)·ε(w, u)ε(w, r) when v = 2w, w odd
 //     (ε(x, y) = - when both are 3 mod 4), f = 1 when 4 divides v (u ≡ r mod v): D = 1
-// Everything from u, v, q mod 8 - and the residues of the whole numbers mod 8 follow from the steps
-// alone, so the half gcd's recursion on top parts carries the state as it finds the quotients
-// (they are the whole numbers' while its margin holds; a normalization that had to act marks the
-// state broken, and the caller goes back to its copy).
+// Everything follows from u, v, q mod 8, and the residues of the whole numbers mod 8 from the
+// steps alone, so the half gcd's recursion on top parts carries the state as it finds the
+// quotients. Why the answer is right although those quotients come from top parts:
+//   - each identity above holds for any q >= 1 as long as u, v > 0 and r >= 0 (r > 0 where it
+//     becomes a modulus: it is odd there). q need not be Euclid's own quotient;
+//   - the steps q1..qk took the whole numbers (a, b) to (a', b'), so the pair after i steps is
+//     [q(i+1) 1; 1 0]·...·[qk 1; 1 0]·(a', b'), a product of non-negative matrices. With
+//     a' >= b' >= 0 (then a' > 0: the determinant is ±1 and (a, b) is not 0) and all q >= 1
+//     every pair before the last has u >= a' > 0 and v > 0, and r is the next pair's v;
+//   - q >= 1 everywhere: a quotient is always taken from a pair in order (u >= v), and
+//     algorithm L keeps one only when it is the floor over the whole interval of its pair;
+//   - a' >= b' >= 0 at a level is exactly "Normalize did nothing" there. When it acted, the
+//     state is marked broken and the caller goes back to its copy.
+// So an unbroken state is right whatever the margins are; they only keep it from breaking.
 void JacobiTrack::Step(uint64_t q)
 {
     auto two = [](int x) { return (x & 7) == 3 || (x & 7) == 5 ? -1 : 1; };

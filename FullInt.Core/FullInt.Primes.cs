@@ -277,29 +277,18 @@ namespace FullNumerics
             return k < w.Length && ((w[w.Length - 1 - k] >> (int)(i & 63)) & 1) != 0;
         }
 
-        // 1: prime, 0: composite, -1: undecided (no factor below 1000 and value >= 10^6)
-        private static int TrialDivision(FullInt value)
+        // value of more than 64 bits: a factor below 1000
+        private static bool HasSmallFactor(FullInt value)
         {
-            if (value.MagnitudeBitLength() <= 20)
-            {
-                ulong v = (ulong)value;
-                if (v < 2) return 0;
-                foreach (var p in Small)
-                {
-                    if ((ulong)p * p > v) return 1;
-                    if (v % p == 0) return v == p ? 1 : 0;
-                }
-                return v < 1_000_000 ? 1 : -1;   // 997² < 10^6 <= 1009²
-            }
-            if (value.IsEven) return 0;
+            if (value.IsEven) return true;
             foreach (var group in Groups)
             {
                 ulong prod = 1;
                 foreach (var q in group) prod *= q;
                 ulong m = FullInt.DivRem(null, value, prod);
-                foreach (var q in group) if (m % q == 0) return 0;
+                foreach (var q in group) if (m % q == 0) return true;
             }
-            return -1;
+            return false;
         }
 
         private static readonly ulong[] OddSmall = Array.ConvertAll(Array.FindAll(Small, q => q != 2), q => (ulong)q);
@@ -370,8 +359,7 @@ namespace FullNumerics
         {
             if (value.IsNegative) return false;
             if (value.MagnitudeBitLength() <= 64) return IsPrimeWord((ulong)value);   // exact: rounds add nothing
-            int t = TrialDivision(value);
-            if (t >= 0) return t == 1;
+            if (HasSmallFactor(value)) return false;
             if (!StrongProbable(value, new FullInt(2))) return false;
             if (SquareRoot.IsSquare(value)) return false;
             if (!StrongLucas(value)) return false;

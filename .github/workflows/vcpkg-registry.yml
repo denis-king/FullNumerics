@@ -24,7 +24,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
+  contents: read
 
 defaults:
   run:
@@ -34,6 +34,8 @@ jobs:
   update:
     name: The registry
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     outputs:
       baseline: ${{ steps.push.outputs.baseline }}
     steps:

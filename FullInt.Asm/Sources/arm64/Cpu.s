@@ -10,3 +10,9 @@ ENTRY Fullint64CpuFeatures
     mov w0, #0
     ret
 END Fullint64CpuFeatures
+
+// int Fullint64KernelsVersion(void): the version of the exported set, as x64/Cpu.asm
+ENTRY Fullint64KernelsVersion
+    mov w0, #1
+    ret
+END Fullint64KernelsVersion

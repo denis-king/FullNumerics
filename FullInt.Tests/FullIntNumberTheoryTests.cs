@@ -498,6 +498,29 @@ namespace FullNumerics.Tests
             return n.IsOne ? r : 0;
         }
 
+        // the half gcd's rule for the symbol holds for any quotients >= 1 that end in a' >= b' >= 0, not
+        // only Euclid's own (FullInt.HalfGcd.cs): random ones, with a' = b' and b' = 0 among the ends
+        [TestMethod]
+        public void JacobiTrack_AnyQuotients()
+        {
+            var rnd = new Random(3012);
+            for (int i = 0; i < 20000; i++)
+            {
+                BigInteger v = i % 3 == 0 ? 0 : rnd.Next(1, 50), u = i % 3 == 1 ? v : v + rnd.Next(1, 50);
+                var q = new int[rnd.Next(1, 30)];
+                for (int j = 0; j < q.Length; j++) q[j] = rnd.Next(2) == 0 ? 1 : rnd.Next(1, 20);
+                BigInteger a = u, b = v;
+                foreach (int x in q) (a, b) = (x * a + b, a);   // the steps undone: the last quotient first
+                if (a.IsEven) continue;   // the symbol is over the first number
+                var t = new Gcd.JacobiTrack((ulong)(a & 7), (ulong)(b & 7));
+                for (int j = q.Length - 1; j >= 0; j--) t.Step((ulong)q[j]);
+                Assert.AreEqual((int)(u & 7), t.U);
+                Assert.AreEqual((int)(v & 7), t.V);
+                int end = t.D == 0 ? JacobiBinary(v, u) : JacobiBinary(u, v);
+                Assert.AreEqual(JacobiBinary(b, a), t.S * end, $"{b} / {a}");
+            }
+        }
+
         // the Lehmer steps: long operands of every shape - consecutive Fibonacci numbers (all
         // quotients 1), common factors, n - 1, powers of 2, x ≡ 2 mod 4, a short x under a long n;
         // and Euler's criterion on the prime 2^521 - 1
@@ -510,13 +533,12 @@ namespace FullNumerics.Tests
                 Assert.AreEqual(JacobiBinary(a, n), FullInt.JacobiSymbol((FullInt)a, (FullInt)n), what);
             }
             using var settings = TestSettingsLock.Take();   // the thresholds are global
-            int savedEuclid = Gcd.JacobiEuclidFrom, savedDouble = Gcd.JacobiDoubleFrom;
+            int savedDouble = Gcd.JacobiDoubleFrom;
             var rnd = new Random(2212);
             try
             {
-            for (int way = 0; way < 3; way++)   // along Euclid's sequence in two halves, in one; the linear steps
+            for (int way = 0; way < 2; way++)   // the passes in two halves, in one
             {
-            Gcd.JacobiEuclidFrom = way < 2 ? 2 : int.MaxValue;
             Gcd.JacobiDoubleFrom = way == 0 ? 3 : int.MaxValue;
             BigInteger f0 = 1, f1 = 2;
             for (int i = 0; i < 2500; i++)
@@ -555,7 +577,6 @@ namespace FullNumerics.Tests
             }
             finally
             {
-                Gcd.JacobiEuclidFrom = savedEuclid;
                 Gcd.JacobiDoubleFrom = savedDouble;
             }
             var p = (BigInteger.One << 521) - 1;

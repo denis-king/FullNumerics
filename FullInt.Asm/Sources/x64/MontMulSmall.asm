@@ -4,7 +4,7 @@ CODE_SECTION_TAIL
 
 ; =============================================================================
 ;  Written by FullInt.Asm/gen_mont_small.py - edit that, not this file.
-; Writes Sources/x64/MontMulSmall.asm: the Montgomery product for 3 .. 8 words as straight code
+; Writes Sources/x64/MontMulSmall.asm: the Montgomery product for 3 .. 16 words as straight code
 ; (BMI2 + ADX), the running sum in registers. Run: python gen_mont_small.py (from FullInt.Asm).
 ;
 ; Fullint64MontMulWIN_adx (MontMul.asm) jumps here for those lengths; the arguments are MontMul's

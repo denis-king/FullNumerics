@@ -41,6 +41,9 @@ namespace FullNumerics
         [DllImport(dll, CallingConvention = CallingConvention.Cdecl)]
         private static extern int Fullint64CpuFeatures();
 
+        [DllImport(dll, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int Fullint64KernelsVersion();   // FullIntCoreFactory
+
         /// <summary>Bit 0 BMI2, bit 1 ADX, bit 2 AVX2 (OS-enabled); bit 3 Recip: not a CPU feature,
         /// the division by reciprocal (DivRecip.asm) runs on any x86-64; 0 with FULLINT_CPU=baseline.</summary>
         public static readonly int CpuFeatures = DetectCpuFeatures();
