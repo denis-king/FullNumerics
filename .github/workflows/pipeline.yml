@@ -38,8 +38,8 @@ jobs:
       matrix:
         arch: [ x64, x86 ]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9   # v4.3.1
         with:
           dotnet-version: |
             8.0.x
@@ -70,20 +70,20 @@ jobs:
       - name: The native libraries for the package (win-x64, win-x86)
         if: matrix.arch == 'x64'
         run: dotnet build FullInt.AsmForNet -c Release -p:FullIntNativeRid=win-x64
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
         if: matrix.arch == 'x64'
         with:
           name: native-win-x64
           path: FullInt.Asm/bin/win-x64/Release/FullIntOperations_win_x64.dll
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
         if: matrix.arch == 'x64'
         with:
           name: native-win-x86
           path: FullInt.Asm/bin/win-x86/Release/FullIntOperations_win_x86.dll
           if-no-files-found: error
       - name: GMP (vcpkg binary cache)
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830   # v4.3.0
         with:
           path: ~/AppData/Local/vcpkg/archives
           key: vcpkg-${{ matrix.arch }}-${{ hashFiles('FullInt.Cpp/vcpkg.json') }}
@@ -115,8 +115,8 @@ jobs:
           - { arch: x64, runner: ubuntu-24.04 }
           - { arch: arm64, runner: ubuntu-24.04-arm }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9   # v4.3.1
         with:
           dotnet-version: |
             8.0.x
@@ -125,7 +125,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nasm ninja-build libgmp-dev
       - name: .NET tests
         run: dotnet test FullInt.Tests -c Release -f net8.0
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
         with:
           name: native-linux-${{ matrix.arch }}
           path: FullInt.Asm/bin/linux-${{ matrix.arch }}/Release/libFullIntOperations_linux_${{ matrix.arch }}.so
@@ -153,7 +153,7 @@ jobs:
     name: Linux x64 clang
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
       - name: Tools
         run: |
           sudo apt-get update && sudo apt-get install -y --no-install-recommends nasm ninja-build libgmp-dev clang
@@ -180,19 +180,19 @@ jobs:
     outputs:
       native: ${{ steps.cpu.outputs.native }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
       - name: Does the CPU run 32-bit ARM code?
         id: cpu
         run: |
           lscpu | grep -E "Model name|op-mode" || true
           if lscpu | grep -q "op-mode.*32-bit"; then echo "native=true" >> "$GITHUB_OUTPUT"; else echo "native=false" >> "$GITHUB_OUTPUT"; fi
-      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130   # v3.7.0
         if: steps.cpu.outputs.native != 'true'
         with:
           platforms: arm
       - name: The .NET SDK for linux-arm (cached)
         if: steps.cpu.outputs.native == 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830   # v4.3.0
         with:
           path: sdk-arm.tar.gz
           key: dotnet-sdk-linux-arm-10.0
@@ -219,7 +219,7 @@ jobs:
             mkdir -p /tmp/dotnet && tar xzf sdk-arm.tar.gz -C /tmp/dotnet
             export PATH=/tmp/dotnet:$PATH DOTNET_ROOT=/tmp/dotnet DOTNET_ROLL_FORWARD=Major
             dotnet test FullInt.Tests -c Release -f net8.0'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
         with:
           name: native-linux-arm
           path: native-arm/libFullIntOperations_linux_arm.so
@@ -237,8 +237,8 @@ jobs:
           - { name: macOS Intel, runner: macos-15-intel }
           - { name: Windows ARM64, runner: windows-11-arm }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9   # v4.3.1
         with:
           dotnet-version: |
             8.0.x
@@ -262,11 +262,11 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9   # v4.3.1
         with:
           dotnet-version: 10.0.x
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093   # v4.3.0
         with:
           pattern: native-*
           path: out/native
@@ -328,7 +328,7 @@ jobs:
             grep -qF "$p" FullInt.nuspec || { echo "::error::the nuspec lacks: $p"; cat FullInt.nuspec; exit 1; }
           done
           echo "the package is complete"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
         with:
           name: nuget-package
           path: |
@@ -358,12 +358,12 @@ jobs:
           - { name: Windows x64 (NativeAOT), runner: windows-2025, aot: win-x64 }
           - { name: Linux x64 (NativeAOT), runner: ubuntu-24.04, aot: linux-x64 }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9   # v4.3.1
         if: ${{ !matrix.arm32 }}
         with:
           dotnet-version: 8.0.x
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093   # v4.3.0
         with:
           name: nuget-package
           path: out/nuget
@@ -383,7 +383,7 @@ jobs:
           ./out/aot/PackageTest
       - name: The .NET SDK for linux-arm (cached)
         if: matrix.arm32 && needs.linux-arm32.outputs.native == 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830   # v4.3.0
         with:
           path: sdk-arm.tar.gz
           key: dotnet-sdk-linux-arm-10.0
@@ -416,19 +416,19 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
       - name: Xcode 26.0 (the .NET for iOS 26.0 workload asks for it), else the newest
         run: |
           x=$(ls -d /Applications/Xcode_26.0*.app 2>/dev/null | sort -V | tail -1)
           [ -n "$x" ] || x=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
           sudo xcode-select -s "$x"
           xcodebuild -version
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9   # v4.3.1
         with:
           dotnet-version: 10.0.x
       - name: The iOS workload
         run: dotnet workload install ios
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093   # v4.3.0
         with:
           name: nuget-package
           path: out/nuget

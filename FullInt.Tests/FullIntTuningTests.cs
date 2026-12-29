@@ -84,6 +84,29 @@ namespace FullNumerics.Tests
             finally { Restore(saved); }
         }
 
+        // kara and fft at their least: right, and no transforms nested in short ones (each division
+        // here took seconds)
+        [TestMethod]
+        public void LowKaraAndFft()
+        {
+            using var settingsLock = TestSettingsLock.Take();   // the thresholds are global
+            var saved = Snapshot();
+            try
+            {
+                FullIntTuning.Find("kara")!.Value = 2;
+                FullIntTuning.Find("fft")!.Value = 8;
+                var rnd = new Random(10);
+                foreach (int words in new[] { 9, 16, 33, 64, 200, 500, 1000 })
+                {
+                    BigInteger a = BigInteger.Abs(RandomBig(rnd, words)), b = BigInteger.Abs(RandomBig(rnd, words)) + 1, c = BigInteger.Abs(RandomBig(rnd, 2 * words));
+                    Assert.AreEqual(a * b, (BigInteger)((FullInt)a * (FullInt)b), $"product at {words} words");
+                    Assert.AreEqual(a * a, (BigInteger)((FullInt)a * (FullInt)a), $"square at {words} words");
+                    Assert.AreEqual(c / b, (BigInteger)((FullInt)c / (FullInt)b), $"quotient at {words} words");
+                }
+            }
+            finally { Restore(saved); }
+        }
+
         [TestMethod]
         public void ProfileLoadSave()
         {

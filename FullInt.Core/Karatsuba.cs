@@ -139,6 +139,12 @@ namespace FullNumerics
                 Kara = kara; Toom3 = toom3; Toom4 = toom4; Toom6 = toom6; Fft = fft; SqrKara = sqrKara; Ntt = ntt;
             }
             public Limits(SettingsSnapshot s) : this(s.Kara, s.Toom3, s.Toom4, s.Toom6, s.Fft, s.Sqr, s.Ntt) { }
+
+            // A pointwise product inside a transform goes through a transform itself only from this many
+            // words: a short one's pointwise products are nearly as long as it is, so with a low fft setting
+            // each level multiplied the work by 8 (kara 2 with fft 8: 200 words 40 000 times the default)
+            private const int FftInside = 256;
+            public Limits Inside() => new Limits(Kara, Toom3, Toom4, Toom6, Math.Max(Fft, FftInside), SqrKara, Ntt);
         }
 
         /// <summary>

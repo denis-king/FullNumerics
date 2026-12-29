@@ -390,6 +390,7 @@ void Karatsuba::ChooseFftCyclic(size_t mMin, bool exact, int& k, size_t& m, int&
 void Karatsuba::Convolve(CSpan a, CSpan b, Span r, int k, size_t m, int nBits, const Limits& lim)
 {
     bool native = NativeKernels();
+    const Limits inside = lim.Inside();   // the pointwise products'
     size_t len = r.size();
     int K = 1 << k;
     size_t n1 = (size_t)nBits / 64 + 1;
@@ -443,7 +444,7 @@ void Karatsuba::Convolve(CSpan a, CSpan b, Span r, int k, size_t m, int nBits, c
         if (size == 1)
         {
             Span x(all + sa[start], n1), y = square ? x : Span(all + sb[start], n1);
-            Mul(x, y, prod, rest, lim);
+            Mul(x, y, prod, rest, inside);
             ReduceProduct(prod, x);
             return;
         }

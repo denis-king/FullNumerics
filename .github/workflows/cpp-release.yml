@@ -65,7 +65,7 @@ jobs:
           - { platform: linux-arm64, runner: ubuntu-22.04-arm }
           - { platform: macos-arm64, runner: macos-15, args: -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
         with:
           ref: ${{ needs.version.outputs.ref }}
       - name: Tools
@@ -78,7 +78,7 @@ jobs:
           cmake --version | head -1; c++ --version | head -1
       - name: Build, install, check, pack
         run: bash FullInt.Cpp/tests/package/archive.sh "FullInt-cpp-${{ needs.version.outputs.version }}-${{ matrix.platform }}" out ${{ matrix.args }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
         with:
           name: cpp-${{ matrix.platform }}
           path: out/*.tar.gz
@@ -91,14 +91,14 @@ jobs:
     needs: version
     runs-on: ubuntu-24.04-arm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
         with:
           ref: ${{ needs.version.outputs.ref }}
       - id: cpu
         run: |
           lscpu | grep -E "Model name|op-mode" || true
           if lscpu | grep -q "op-mode.*32-bit"; then echo "native=true" >> "$GITHUB_OUTPUT"; else echo "native=false" >> "$GITHUB_OUTPUT"; fi
-      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130   # v3.7.0
         if: steps.cpu.outputs.native != 'true'
         with:
           platforms: arm
@@ -109,7 +109,7 @@ jobs:
             apt-get update -q && apt-get install -y -q --no-install-recommends build-essential cmake ninja-build > /dev/null
             cmake --version | head -1; c++ --version | head -1
             bash FullInt.Cpp/tests/package/archive.sh "FullInt-cpp-${{ needs.version.outputs.version }}-linux-armv7" out'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
         with:
           name: cpp-linux-armv7
           path: out/*.tar.gz
@@ -125,7 +125,7 @@ jobs:
       matrix:
         arch: [ x64, x86 ]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
         with:
           ref: ${{ needs.version.outputs.ref }}
       - name: Build, install, check, pack
@@ -155,7 +155,7 @@ jobs:
           }
           New-Item -ItemType Directory -Force out | Out-Null
           Compress-Archive -Path $p -DestinationPath "out/$name.zip"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
         with:
           name: cpp-windows-${{ matrix.arch }}
           path: out/*.zip
@@ -168,7 +168,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093   # v4.3.0
         with:
           pattern: cpp-*
           path: out
@@ -177,7 +177,7 @@ jobs:
         run: |
           cd out
           sha256sum FullInt-cpp-* | tee "FullInt-cpp-${{ needs.version.outputs.version }}-SHA256SUMS.txt"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
         with:
           name: cpp-release
           path: out/*

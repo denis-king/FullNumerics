@@ -2,9 +2,9 @@
 using System.Globalization;
 using System.Numerics;
 using System.Text;
+using System.Text.Json.Serialization;
 #if NET5_0_OR_GREATER
 using System.Runtime.InteropServices;
-using System.Text.Json.Serialization;
 #endif
 
 namespace FullNumerics
@@ -27,9 +27,7 @@ namespace FullNumerics
     /// the process architecture. Operators allocate a new result; the static methods with a result
     /// parameter (Add(result, a, b), ...) reuse the result's storage, GMP style.
     /// </summary>
-#if NET5_0_OR_GREATER
     [JsonConverter(typeof(FullIntJsonConverter))]
-#endif
     public sealed partial class FullInt : IEquatable<FullInt>, IComparable<FullInt>, IComparable, IFormattable
     {
         // the magnitude, most significant word first; may carry leading zero words
@@ -571,10 +569,10 @@ namespace FullNumerics
         public static ulong DivRem(FullInt? quotient, FullInt dividend, ulong divisor) { ThrowIfNull(dividend, nameof(dividend)); return _engine.divRemWordInto(quotient, dividend, divisor); }
     }
 
-#if NET5_0_OR_GREATER
     /// <summary>
     /// System.Text.Json: a FullInt is written as a JSON string of decimal digits ("123"), so that
     /// readers with double numbers (JavaScript) do not round it; a string or a number is read.
+    /// As a dictionary key: the same text.
     /// </summary>
     public sealed class FullIntJsonConverter : JsonConverter<FullInt>
     {
@@ -589,22 +587,29 @@ namespace FullNumerics
             {
                 text = reader.HasValueSequence
                     ? Encoding.UTF8.GetString(System.Buffers.BuffersExtensions.ToArray(reader.ValueSequence))
-                    : Encoding.UTF8.GetString(reader.ValueSpan);
+                    : Encoding.UTF8.GetString(reader.ValueSpan.ToArray());
             }
             else
             {
                 throw new System.Text.Json.JsonException($"A FullInt is a string or a number, not {reader.TokenType}.");
             }
-            // invariant: white space, a '-' or '+', decimal digits (no fraction, no exponent)
-            if (text is null || !FullInt.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var result))
-                throw new System.Text.Json.JsonException("The value is not an integer.");
-            return result;
+            return Parse(text, "The value is not an integer.");
         }
+
+        // invariant: white space, a '-' or '+', decimal digits (no fraction, no exponent)
+        private static FullInt Parse(string? text, string error) =>
+            text != null && FullInt.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var result)
+                ? result : throw new System.Text.Json.JsonException(error);
 
         public override void Write(System.Text.Json.Utf8JsonWriter writer, FullInt value, System.Text.Json.JsonSerializerOptions options)
         {
             writer.WriteStringValue(value.ToString(CultureInfo.InvariantCulture));
         }
+
+        public override FullInt ReadAsPropertyName(ref System.Text.Json.Utf8JsonReader reader, Type typeToConvert, System.Text.Json.JsonSerializerOptions options) =>
+            Parse(reader.GetString(), "The key is not an integer.");
+
+        public override void WriteAsPropertyName(System.Text.Json.Utf8JsonWriter writer, FullInt value, System.Text.Json.JsonSerializerOptions options) =>
+            writer.WritePropertyName(value.ToString(CultureInfo.InvariantCulture));
     }
-#endif
 }

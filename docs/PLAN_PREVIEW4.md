@@ -41,8 +41,6 @@ object. Each needs a measured gain on a quiet machine.
 ## Waiting for a decision
 
 - The layer of operations on spans of words for FullFloat: in preview.4 (as API or `[Experimental]`) or in preview.5.
-- `FullIntJsonConverter` on `netstandard2.0` (a dependency on `System.Text.Json`), dictionary keys.
-- `CreateSaturating` / `CreateTruncating` of NaN: the exception or 0, as in .NET.
 - FullDecimal's dependency on FullInt during the previews: the exact version or a minimum.
 
 ## Later

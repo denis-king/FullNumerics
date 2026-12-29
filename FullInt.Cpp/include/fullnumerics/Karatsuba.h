@@ -445,6 +445,12 @@ private:
         int SqrToom3 = 0, SqrToom4 = 0, SqrToom6 = 0;   // 0: Toom3, Toom4, Toom6
         const SettingsSnapshot* Cfg = nullptr;           // the operation's snapshot (the NTT's rules); nullptr: the current one
         const SettingsSnapshot& Settings() const noexcept { return Cfg ? *Cfg : SettingsSnapshot::Current(); }
+
+        // A pointwise product inside a transform goes through a transform itself only from this many
+        // words: a short one's pointwise products are nearly as long as it is, so with a low fft setting
+        // each level multiplied the work by 8 (kara 2 with fft 8: 200 words 40 000 times the default)
+        static constexpr int FftInside = 256;
+        Limits Inside() const noexcept { Limits l = *this; if (l.Fft < FftInside) l.Fft = FftInside; return l; }
     };
 
 

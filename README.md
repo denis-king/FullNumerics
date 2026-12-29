@@ -87,7 +87,7 @@ The whole API, with the rules for division, signs and bit operations, is in [doc
 
 **.NET.** One NuGet package, `FullInt`, with two builds:
 - `net8.0`, for .NET 8 and later;
-- `netstandard2.0`, for .NET Framework 4.6.1+, Mono and Unity.
+- `netstandard2.0`, for .NET Framework 4.6.2+, Mono and Unity.
 
 The native libraries come inside the package (win-x64, win-x86, linux-x64, linux-arm64, linux-arm). The previews are pre-release versions on nuget.org:
 

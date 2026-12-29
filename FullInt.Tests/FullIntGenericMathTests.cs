@@ -22,6 +22,31 @@ namespace FullNumerics.Tests
             return rnd.Next(2) == 0 ? -v : v;
         }
 
+#if NET8_0_OR_GREATER
+        // NaN and the infinities by the mode, as BigInteger's
+        [TestMethod]
+        public void Create_NaNAndInfinities_AsBigInteger()
+        {
+            void Same(Func<FullInt> ours, Func<System.Numerics.BigInteger> theirs, string what)
+            {
+                string Text<T>(Func<T> f) { try { return f()!.ToString()!; } catch (Exception e) { return e.GetType().Name; } }
+                Assert.AreEqual(Text(theirs), Text(ours), what);
+            }
+            void All<T>(T v) where T : System.Numerics.INumberBase<T>
+            {
+                Same(() => FullInt.CreateChecked(v), () => System.Numerics.BigInteger.CreateChecked(v), $"checked {typeof(T)} {v}");
+                Same(() => FullInt.CreateSaturating(v), () => System.Numerics.BigInteger.CreateSaturating(v), $"saturating {typeof(T)} {v}");
+                Same(() => FullInt.CreateTruncating(v), () => System.Numerics.BigInteger.CreateTruncating(v), $"truncating {typeof(T)} {v}");
+            }
+            foreach (double d in new[] { double.NaN, double.PositiveInfinity, double.NegativeInfinity, 0.0, -1.75, 1000.5 })
+            {
+                All(d);
+                All((float)d);
+                All((Half)d);
+            }
+        }
+#endif
+
         [TestMethod]
         public void Double_Float_Decimal_MatchBigInteger()
         {

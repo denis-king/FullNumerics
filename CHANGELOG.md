@@ -18,6 +18,7 @@ In progress: the changes on master since 1.0.0-preview.3.
 
 ### Added
 
+- .NET: `FullIntJsonConverter` on `netstandard2.0` too (.NET Framework, Mono, Unity), and a `FullInt` as a dictionary key in JSON on every target. The `netstandard2.0` build depends on the `System.Text.Json` package, whose oldest supported .NET Framework is 4.6.2 (was 4.6.1).
 - C++: `FULLINT_VERSION_PREVIEW` in `Version.h`, the preview's number (4; 999 in a release; undefined, so 0 in `#if`, before this version).
 - The native libraries carry the version of their entries, and .NET asks for it at start-up: a library of another version next to `FullInt.dll` gives the managed core (before, exceptions later: `EntryPointNotFoundException` in `ModPow` or a long product).
 - .NET: `dotnet pack` checks the public API against 1.0.0-preview.3: a member removed or changed by accident fails the build.
@@ -31,6 +32,8 @@ In progress: the changes on master since 1.0.0-preview.3.
 
 ### Fixed
 
+- The tuning settings `kara` and `fft` both set far below their defaults (2 and 8) made products and divisions thousands of times slower: the products inside a short transform went through transforms again. Now only from 256 words. The defaults and the tuner's profiles were not affected.
+- .NET: `CreateSaturating` and `CreateTruncating` of NaN give 0, as `BigInteger`'s (they threw `OverflowException`; `CreateChecked` and the infinities still do).
 - .NET: a 32-bit process without the native library (Windows x86 without `FullIntOperations_win_x86.dll`, `browser-wasm` / Blazor) runs on the managed core. 1.0.0-preview.3 threw `DllNotFoundException` or `TypeInitializationException` on most operations (its "Known issues").
 - `Log` and `Log10`: `BigInteger`'s results to the bit (C++: its formula). 1.0.0-preview.3 gave 0.9999999999999999 for `Log10(10)` and 1.9999999999999998 for `Log10(100)`. `Log(2^k, 2)` stays exactly k.
 - Zero times a power: `0 << n` and `MultiplyByPow10(0, n)` return at once (they built the shifted words or the power: 0.5 s for n = 30 000 000).

@@ -307,7 +307,6 @@ namespace FullNumerics.Tests
             Assert.AreEqual("-100 -3 0 5 100", string.Join(" ", sorted));
         }
 
-#if NET5_0_OR_GREATER
         private sealed class Holder
         {
             public FullInt? Value { get; set; }
@@ -326,6 +325,18 @@ namespace FullNumerics.Tests
             Assert.ThrowsException<System.Text.Json.JsonException>(() => System.Text.Json.JsonSerializer.Deserialize<Holder>("{\"Value\":\"abc\"}"));
             Assert.ThrowsException<System.Text.Json.JsonException>(() => System.Text.Json.JsonSerializer.Deserialize<Holder>("{\"Value\":true}"));
         }
-#endif
+
+        [TestMethod]
+        public void Json_DictionaryKeys()
+        {
+            var big = FullInt.Parse("-123456789012345678901234567890");
+            string json = System.Text.Json.JsonSerializer.Serialize(new Dictionary<FullInt, int> { [big] = 1, [new FullInt(7)] = 2 });
+            Assert.AreEqual("{\"-123456789012345678901234567890\":1,\"7\":2}", json);
+            var back = System.Text.Json.JsonSerializer.Deserialize<Dictionary<FullInt, int>>(json)!;
+            Assert.AreEqual(2, back.Count);
+            Assert.AreEqual(1, back[big]);
+            Assert.AreEqual(2, back[new FullInt(7)]);
+            Assert.ThrowsException<System.Text.Json.JsonException>(() => System.Text.Json.JsonSerializer.Deserialize<Dictionary<FullInt, int>>("{\"1.5\":1}"));
+        }
     }
 }

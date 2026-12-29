@@ -28,8 +28,8 @@ jobs:
           - { name: macOS Apple Silicon, runner: macos-15, id: macos-arm64 }
           - { name: macOS Intel, runner: macos-15-intel, id: macos-x64 }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9   # v4.3.1
         with:
           dotnet-version: 10.0.x
       - name: Machine
@@ -45,7 +45,7 @@ jobs:
         run: |
           dotnet build FullInt.Benchmarks -c Release -p:BenchTfm=net10.0
           dotnet run --no-build -c Release -p:BenchTfm=net10.0 --project FullInt.Benchmarks -- cross --ops add,sub,mul,div,mod,shl,shr,and,cmp,todec,parse --max 16384 --csv net-${{ matrix.id }}.csv | tee net-${{ matrix.id }}.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
         with:
           name: bench-${{ matrix.id }}
           path: |

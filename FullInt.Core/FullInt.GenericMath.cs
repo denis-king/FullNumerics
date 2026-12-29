@@ -121,22 +121,34 @@ namespace FullNumerics
 
         public static FullInt CreateSaturating<TOther>(TOther value) where TOther : INumberBase<TOther>
         {
-            if (TryConvertFrom(value, out var result) || TOther.TryConvertToSaturating(value, out result)) return result;
+            if (TryConvertFromNaNAsZero(value, out var result) || TOther.TryConvertToSaturating(value, out result)) return result;
             throw new NotSupportedException($"No conversion from {typeof(TOther)} to FullInt.");
         }
 
         public static FullInt CreateTruncating<TOther>(TOther value) where TOther : INumberBase<TOther>
         {
-            if (TryConvertFrom(value, out var result) || TOther.TryConvertToTruncating(value, out result)) return result;
+            if (TryConvertFromNaNAsZero(value, out var result) || TOther.TryConvertToTruncating(value, out result)) return result;
             throw new NotSupportedException($"No conversion from {typeof(TOther)} to FullInt.");
         }
 
         static bool INumberBase<FullInt>.TryConvertFromChecked<TOther>(TOther value, out FullInt result) => TryConvertFrom(value, out result);
-        static bool INumberBase<FullInt>.TryConvertFromSaturating<TOther>(TOther value, out FullInt result) => TryConvertFrom(value, out result);
-        static bool INumberBase<FullInt>.TryConvertFromTruncating<TOther>(TOther value, out FullInt result) => TryConvertFrom(value, out result);
+        static bool INumberBase<FullInt>.TryConvertFromSaturating<TOther>(TOther value, out FullInt result) => TryConvertFromNaNAsZero(value, out result);
+        static bool INumberBase<FullInt>.TryConvertFromTruncating<TOther>(TOther value, out FullInt result) => TryConvertFromNaNAsZero(value, out result);
 
-        // every integer fits; a floating-point value is truncated toward zero (NaN and the
-        // infinities throw OverflowException in each mode: an unbounded integer has no end to saturate to)
+        // saturating and truncating: NaN is 0, as for BigInteger
+        private static bool TryConvertFromNaNAsZero<TOther>(TOther value, out FullInt result) where TOther : INumberBase<TOther>
+        {
+            if ((typeof(TOther) == typeof(double) || typeof(TOther) == typeof(float) || typeof(TOther) == typeof(Half)) && TOther.IsNaN(value))
+            {
+                result = new FullInt(0);
+                return true;
+            }
+            return TryConvertFrom(value, out result);
+        }
+
+        // every integer fits; a floating-point value is truncated toward zero (the infinities throw
+        // OverflowException in each mode, as for BigInteger: an unbounded integer has no end to
+        // saturate to; NaN too when checked)
         private static bool TryConvertFrom<TOther>(TOther value, out FullInt result) where TOther : INumberBase<TOther>
         {
             if (typeof(TOther) == typeof(FullInt)) result = new FullInt((FullInt)(object)value);   // a copy: FullInt is mutable

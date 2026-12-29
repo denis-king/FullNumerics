@@ -683,6 +683,83 @@ namespace FullNumerics.Tests
         }
 
         [TestMethod]
+        public void HalfGcd_FromTheExtendedThreshold()
+        {
+            // 192 to 384 words: the extended gcd goes through the half gcd already, the gcd not yet
+            var rnd = new Random(2304);
+            foreach (int words in new[] { 191, 192, 193, 250, 320, 383, 384, 385 })
+            {
+                var c = RandomPositive(rnd, 20) | 1;
+                BigInteger x = RandomPositive(rnd, words - 20) * c, y = RandomPositive(rnd, words - 21) * c;
+                var g = BigInteger.GreatestCommonDivisor(x, y);
+                Assert.AreEqual(g, (BigInteger)FullInt.GreatestCommonDivisor((FullInt)x, (FullInt)y), $"gcd {words}");
+                var (fg, fx, fy) = FullInt.ExtendedGcd((FullInt)x, (FullInt)y);
+                Assert.AreEqual(g, (BigInteger)fg, $"ExtendedGcd gcd {words}");
+                Assert.AreEqual(g, x * (BigInteger)fx + y * (BigInteger)fy, $"Bezout {words}");
+                Assert.IsTrue(BigInteger.Abs((BigInteger)fx) <= y / g && BigInteger.Abs((BigInteger)fy) <= x / g, $"cofactors no longer than needed {words}");
+            }
+        }
+
+        // a primality test of its own (Miller-Rabin to the first 13 primes on BigInteger)
+        private static bool ReferencePrime(BigInteger n)
+        {
+            int[] bases = { 2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41 };
+            if (n < 2) return false;
+            foreach (int p in bases) if (n % p == 0) return n == p;
+            var d = n - 1;
+            int s = 0;
+            while (d.IsEven) { d >>= 1; s++; }
+            foreach (int p in bases)
+            {
+                var x = BigInteger.ModPow(p, d, n);
+                if (x == 1 || x == n - 1) continue;
+                int i = 1;
+                for (; i < s; i++) { x = x * x % n; if (x == n - 1) break; }
+                if (i == s) return false;
+            }
+            return true;
+        }
+
+        [TestMethod]
+        public void NextAndPrevProbablePrime_AgainstAReference()
+        {
+            // every start below 3000, then the seams: 2^20 and 2^21 (the walk to the search), 2^64
+            // (out of a word inside the window), 2^128 (another sieve bound), and long values
+            void Check(BigInteger v)
+            {
+                var next = v + 1;
+                while (!ReferencePrime(next)) next++;
+                Assert.AreEqual(next, (BigInteger)FullInt.NextProbablePrime((FullInt)v), $"Next({v})");
+                if (v <= 2) return;
+                var prev = v - 1;
+                while (!ReferencePrime(prev)) prev--;
+                Assert.AreEqual(prev, (BigInteger)FullInt.PrevProbablePrime((FullInt)v), $"Prev({v})");
+            }
+            for (int v = 0; v < 3000; v++) Check(v);
+            var rnd = new Random(2305);
+            foreach (int bit in new[] { 20, 21, 32, 63, 64, 65, 127, 128, 129, 192 })
+                for (int i = -6; i <= 6; i++) Check((BigInteger.One << bit) + (i % 2 == 0 ? i / 2 : 40 * i));
+            for (int i = 0; i < 12; i++) Check(RandomPositive(rnd, 1 + i / 2));
+        }
+
+        [TestMethod]
+        public void ModPow_EveryKernelLength()
+        {
+            // the Montgomery product has a body of its own for each of 3 .. 16 words
+            var rnd = new Random(2306);
+            for (int words = 1; words <= 40; words++)
+            {
+                var top = BigInteger.One << (64 * words);
+                foreach (var m in new[] { RandomPositive(rnd, words) | 1 | (top >> 1), top - 1, (top >> 1) + 1, RandomPositive(rnd, words) | 1 })
+                    foreach (var x in new[] { RandomPositive(rnd, words + 1), m - 1, m >> 1 })
+                    {
+                        var e = RandomPositive(rnd, 2);
+                        Assert.AreEqual(BigInteger.ModPow(x, e, m), (BigInteger)FullInt.ModPow((FullInt)x, (FullInt)e, (FullInt)m), $"ModPow {words} words");
+                    }
+            }
+        }
+
+        [TestMethod]
         public void ModPow_AndPrimes_KernelLengths()
         {
             // the Montgomery kernels' lengths n = 2 (mod 4) above 2 (the ADX kernel's entry into its

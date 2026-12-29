@@ -337,6 +337,14 @@ void ModPowAgainstGmp()
     }
     ModPowMontgomeryUpTo = saved;
     ModPowRedcFrom = savedRedc;
+    // the Montgomery product has a body of its own for each of 3 .. 16 words
+    for (int n = 1; n <= 40; n++)
+    {
+        FullInt top = FullInt(1) << (64 * n);
+        for (const FullInt& m : { (Abs(RandomValue(n)) % (top >> 1)) | (top >> 1) | FullInt(1), top - FullInt(1), (top >> 1) + FullInt(1) })
+            for (const FullInt& v : { Abs(RandomValue(n + 1)), m - FullInt(1), m >> 1 })
+                check(v, Abs(RandomValue(2)), m);
+    }
 }
 
 // the in-place DivRem (every aliasing of the results and the operands) and the one-word
@@ -2571,6 +2579,19 @@ void TuningCheck()
     }
     int v;
     CHECK(!Tuning::Get("nosuch", v) && !Tuning::Set("nosuch", 1), "unknown name");
+
+    // kara and fft at their least: right, and no transforms nested in short ones (each division here took seconds)
+    {
+        int savedKara = 0, savedFft = 0;
+        CHECK(Tuning::Get("kara", savedKara) && Tuning::Get("fft", savedFft), "Get kara, fft");
+        CHECK(Tuning::Set("kara", 2) && Tuning::Set("fft", 8), "Set kara, fft");
+        for (int n : { 9, 16, 33, 64, 200, 500, 1000 })
+        {
+            CheckPair(RandomValue(n), RandomValue(n));
+            CheckPair(RandomValue(2 * n), RandomValue(n));
+        }
+        CHECK(Tuning::Set("kara", savedKara) && Tuning::Set("fft", savedFft), "kara, fft back");
+    }
 
     // the profile: the own section applies, the others and unknown names are skipped
     std::string sec = Tuning::Section();

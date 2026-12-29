@@ -214,6 +214,7 @@ namespace FullNumerics
         private static void Convolve(IFullIntCore core, Span<ulong> a, Span<ulong> b, Span<ulong> r,
             int k, int m, int nBits, Limits lim, bool native)
         {
+            lim = lim.Inside();   // the pointwise products'
             int len = r.Length;
             int K = 1 << k, n1 = nBits / 64 + 1;
 

@@ -81,7 +81,7 @@ Coming from `BigInteger`: `FullInt` is a class, not a struct - `default(FullInt)
 
 The package has two builds:
 - `net8.0`, for .NET 8 and later;
-- `netstandard2.0`, for .NET Framework 4.6.1+, Mono and Unity.
+- `netstandard2.0`, for .NET Framework 4.6.2+, Mono and Unity.
 
 If the native library cannot be loaded, the managed core takes over silently. `FULLINT_FORCE_MANAGED=1` forces it.
 

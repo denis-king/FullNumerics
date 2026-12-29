@@ -132,7 +132,7 @@ Trailing `'\0'` characters are ignored. An undefined style, or `AllowHexSpecifie
 | `(FullInt)double`, `float`, `Half`, `decimal` | Truncated toward zero; NaN and the infinities throw `OverflowException` |
 | `TestBit(x, i)`, `SetBit(x, i)`, `ClearBit(x, i)`, `FlipBit(x, i)` | Bit i (a `long`) in two's complement, as the bitwise operators and GMP's `mpz_tstbit` / `setbit` / `clrbit` / `combit`: a negative value has ones above its highest bit. The three setters return a new value (a copy when the bit is already so; otherwise ±2^i added). A negative index `ArgumentOutOfRangeException`; a result of more than `int.MaxValue` bits `OverflowException`. C++: the same free functions, plus `PopCount` / `TrailingZeroCount` as C# |
 | `x.GetBitLength()` | Bits of the shortest two's complement form without the sign bit, as `BigInteger.GetBitLength` |
-| System.Text.Json | `FullIntJsonConverter` (applied to the type, .NET 5+): written as a string of decimal digits (`"123"`, safe for readers with double numbers, the invariant culture); a string or a number is read |
+| System.Text.Json | `FullIntJsonConverter` (applied to the type, every target): written as a string of decimal digits (`"123"`, safe for readers with double numbers, the invariant culture); a string or a number is read |
 
 ## Generic math (.NET 7+)
 

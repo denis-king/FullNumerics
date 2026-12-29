@@ -9,7 +9,7 @@ One code base, two builds of the `FullInt` assembly (project `FullInt.Core`). Nu
 
 | Build | Runs on | Differences |
 |---|---|---|
-| `netstandard2.0` | .NET Framework 4.6.1+, Xamarin.iOS / Xamarin.Android, Mono, Unity, UWP, .NET Core 2.0–7 | `System.Memory` and `Microsoft.Bcl.HashCode` packages; native calls always with the GC transition |
+| `netstandard2.0` | .NET Framework 4.6.2+, Xamarin.iOS / Xamarin.Android, Mono, Unity, UWP, .NET Core 2.0–7 | `System.Memory`, `Microsoft.Bcl.HashCode` and `System.Text.Json` packages; native calls always with the GC transition |
 | `net8.0` | .NET 8, 9, 10 and later (Windows, Linux, macOS, Android, iOS) | short native calls skip the GC transition (`SuppressGCTransition`, ~3–7 ns per call) |
 
 The differences are a few `#if NET5_0_OR_GREATER` / `#if NETSTANDARD2_0` spots; everything else

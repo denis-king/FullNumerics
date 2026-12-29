@@ -39,7 +39,7 @@ jobs:
     outputs:
       baseline: ${{ steps.push.outputs.baseline }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
         with:
           fetch-depth: 0
       - name: The port of ${{ inputs.tag }} into the branch vcpkg-registry
@@ -68,7 +68,7 @@ jobs:
           - { triplet: arm64-linux, runner: ubuntu-24.04-arm, system: 1 }
           - { triplet: arm64-osx, runner: macos-15 }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
       - name: Tools
         run: |
           case "$RUNNER_OS" in
