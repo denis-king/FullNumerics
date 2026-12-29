@@ -20,6 +20,8 @@ The FullDecimal package (NuGet `FullDecimal`, C++ `FullDecimal::FullDecimal`, vc
 - `Pow(x, n, digits)` of a power of ten (`1000`, `10.0`, a mantissa 10^z) built the exact power:
   `Pow(1000, 24154000, 5)` took 4 s, with a mantissa of 10^29 it ran out of memory in C# and took 131 s in
   C++. The result is now built directly, in the same form as before (audit I14). C# and C++.
+- `Acos` of a tiny argument built (1 − x)(1 + x) exactly: `Acos(1E-100000000)` took 25 s and 2 GB; it now
+  answers in milliseconds (audit I15). C# and C++.
 
 ## 0.1.0-preview.1
 

@@ -763,6 +763,17 @@ static void Audit2I14()
     Expect("Pow(1000, -2, 3)", fullnumerics::Pow(FullDecimal(1000), -2, 3, h).ToString(), "0.000001", "I14");
 }
 
+// audit of 2026-12-29, I15: Acos of a tiny argument without (1 - x)(1 + x) (C# I15_AcosOfTinyArguments)
+static void Audit2I15()
+{
+    using fullnumerics::RoundingMode;
+    auto P = [](const std::string& t) { return FullDecimal::Parse(t); };
+    Expect("Acos(1E-1e8)", Timed("I15a", [&] { return fullnumerics::Acos(P("1E-100000000")); }), "1.570796326794896619", "I15");
+    Expect("Acos(-1E-1e8)", Timed("I15b", [&] { return fullnumerics::Acos(P("-1E-100000000")); }), "1.570796326794896619", "I15");
+    Expect("Acos(1E-1e8) Up", Timed("I15c", [&] { return fullnumerics::Acos(P("1E-100000000"), 5, RoundingMode::Up); }), "1.5708", "I15");
+    Expect("Acos(1E-1e8) Down", Timed("I15d", [&] { return fullnumerics::Acos(P("1E-100000000"), 5, RoundingMode::Down); }), "1.5707", "I15");
+}
+
 // stage 11e: Add / Subtract (equal scales) and Multiply write into result's buffer: a fresh result,
 // one that held a longer value, and result aliasing a, b or both, against the mantissas' arithmetic
 static void InPlace()
@@ -845,6 +856,7 @@ int main()
     Audit2K1();
     Audit2K2();
     Audit2I14();
+    Audit2I15();
     InPlace();
     RunFile("double", [](auto& f, auto& line) {
         double d = std::bit_cast<double>(std::stoull(f[1], nullptr, 16));

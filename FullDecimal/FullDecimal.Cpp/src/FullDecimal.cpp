@@ -3185,6 +3185,19 @@ void SinCosSeries(const FullInt& r, int64_t b1, int64_t bits, int64_t tiny, Full
 
 bool AsinAcos(Fn f, const FullDecimal& x, int64_t bits, FullInt& a, FullInt& e, int64_t& w)
 {
+    if (f == Fn::Acos)
+    {
+        // a tiny x: acos x = pi/2 - asin x, |asin x| below a quarter unit: pi/2 within 3 units (C#, audit I15)
+        int64_t ex = x.Precision() - 1 - x.Scale();   // |x| < 10^(ex + 1)
+        int64_t wt = bits + 16;
+        if (-(double)(ex + 1) * 3.3219280948873623 >= (double)(wt + 2))
+        {
+            w = wt;
+            a = PiFixed(w) >> 1;
+            e = FullInt(3);
+            return true;
+        }
+    }
     FullDecimal ax = Abs(x);
     FullDecimal d = (FullDecimal(1) - ax) * (FullDecimal(1) + ax);
     int64_t extra;

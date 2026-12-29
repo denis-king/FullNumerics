@@ -296,6 +296,16 @@ public class AuditScenarioTests
         Assert.AreEqual("0.000001", S(FullDecimal.Pow(1000, -2, 3)));
     }
 
+    // audit of 2026-12-29, I15: Acos of a tiny argument built (1 − x)(1 + x) exactly (1E−100000000: 25 s, 2 GB)
+    [TestMethod, Timeout(Limit)]
+    public void I15_AcosOfTinyArguments()
+    {
+        Assert.AreEqual("1.570796326794896619", S(Fast(() => FullDecimal.Acos(D("1E-100000000")))));
+        Assert.AreEqual("1.570796326794896619", S(Fast(() => FullDecimal.Acos(D("-1E-100000000")))));
+        Assert.AreEqual("1.5708", S(Fast(() => FullDecimal.Acos(D("1E-100000000"), 5, RoundingMode.Up))));
+        Assert.AreEqual("1.5707", S(Fast(() => FullDecimal.Acos(D("1E-100000000"), 5, RoundingMode.Down))));
+    }
+
 #if NET8_0_OR_GREATER
     private static T GetE<T>() where T : System.Numerics.IFloatingPointConstants<T> => T.E;
     private static T GetPi<T>() where T : System.Numerics.IFloatingPointConstants<T> => T.Pi;

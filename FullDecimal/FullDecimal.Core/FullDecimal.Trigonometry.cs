@@ -777,6 +777,21 @@ namespace FullNumerics
         // exact as (1 − x)(1 + x), so nothing cancels near ±1
         private static bool AsinAcos(Fn f, in FullDecimal x, long bits, out FullInt a, out FullInt e, out long w)
         {
+            if (f == Fn.Acos)
+            {
+                // a tiny x: acos x = π/2 − asin x with |asin x| < 2^(−w−2), below a quarter unit, so π/2 within 3
+                // units stands for it: no exact (1 − x)(1 + x) of 2·10^8 digits for x = 1E−100000000 (audit of
+                // 2026-12-29, I15: 25 s and 2 GB)
+                long ex = x.Precision - 1 - x.Scale;                  // |x| < 10^(ex + 1)
+                long wt = bits + 16;
+                if (-(ex + 1) * 3.3219280948873623 >= wt + 2)
+                {
+                    w = wt;
+                    a = PiFixed(w) >> 1;
+                    e = (FullInt)3;
+                    return true;
+                }
+            }
             FullDecimal ax = Abs(x);
             FullDecimal d = (One - ax) * (One + ax);
             long extra;
