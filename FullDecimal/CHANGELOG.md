@@ -55,7 +55,9 @@ exponential, logarithms and trigonometry correctly rounded, generic math on .NET
   from a few hundred digits the series are summed by rectangular splitting, `ln` normalized by
   factors 1 + 2^−i (a shift and an add each) instead of square roots, from thousands of digits `exp`
   by binary splitting and from 6000 `ln` by the AGM (C++ on our test machine: `ln` 1.6 to 1.9 times
-  as fast as MPFR from 50 to 1000 digits, `exp` and `sin` about as fast at 1000).
+  as fast as MPFR from 50 to 1000 digits, `exp` and `sin` about as fast at 1000; that MPFR ran on vcpkg's GMP
+  without assembly, against a GMP with assembly `ln` is 1.4 to 1.75 times as fast:
+  docs/benchmarks/2026-12-28-fulldecimal-preview1.md).
 - Extreme arguments answer at once or throw `OverflowException` before taking memory: exponents far
   apart (`Atan2(1E+1000000000, 1)`), exact powers and logarithms of powers of ten, operands at the
   scale limits, conversions far out of an integer type's range; a function's working precision is
