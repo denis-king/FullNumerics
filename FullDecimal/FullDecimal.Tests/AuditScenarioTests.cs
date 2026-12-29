@@ -280,6 +280,22 @@ public class AuditScenarioTests
         Assert.AreEqual(x, rx);
     }
 
+    // audit of 2026-12-29, I14: Pow(±10^k, n, digits) built the exact power (Pow(1000, 24154000, 5): 4 s; a
+    // mantissa 10^29: out of memory). Now built directly, in the form the ordinary path gives
+    [TestMethod, Timeout(Limit)]
+    public void I14_PowOfPowersOfTen()
+    {
+        Assert.AreEqual("1.0000E+72462000", S(Fast(() => FullDecimal.Pow(1000, 24154000, 5))));
+        Assert.AreEqual("1.0000E+24154000", S(Fast(() => FullDecimal.Pow(D("10.0"), 24154000, 5))));
+        Assert.AreEqual("1E-72462000", S(Fast(() => FullDecimal.Pow(1000, -24154000, 5))));
+        Assert.AreEqual("-1.000E+9", S(FullDecimal.Pow(-1000, 3, 4)));
+        Assert.AreEqual("1000000", S(FullDecimal.Pow(1000, 2, 19)));
+        Assert.AreEqual("1000.000", S(FullDecimal.Pow(D("10.0"), 3, 19)));
+        Assert.AreEqual("1.0E+3", S(FullDecimal.Pow(D("10.0"), 3, 2)));
+        Assert.AreEqual("1E+4", S(FullDecimal.Pow(D("0.010"), -2, 5)));
+        Assert.AreEqual("0.000001", S(FullDecimal.Pow(1000, -2, 3)));
+    }
+
 #if NET8_0_OR_GREATER
     private static T GetE<T>() where T : System.Numerics.IFloatingPointConstants<T> => T.E;
     private static T GetPi<T>() where T : System.Numerics.IFloatingPointConstants<T> => T.Pi;

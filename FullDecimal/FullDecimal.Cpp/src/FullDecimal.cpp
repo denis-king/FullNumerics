@@ -1097,6 +1097,29 @@ FullDecimal PowExact(const FullDecimal& x, int64_t n)
     return FullDecimal(negative ? -p : p, scale);
 }
 
+// x = +-10^k: x^n = +-10^(kn) built directly, as the ordinary path gives it (C# TryPowOfTen, audit I14: the
+// exact power is z n zeros long and Ziv's loop cannot decide on it); false when the exact power is short
+// (z n + 1 <= digits) or x is not a power of ten
+bool TryPowOfTen(const FullDecimal& x, int32_t n, int32_t digits, RoundingMode mode, FullDecimal& result)
+{
+    FullDecimal s = x.StripTrailingZeros();
+    if (s.Precision() != 1 || !Abs(s.Mantissa()).IsOne()) return false;
+    int64_t k = -(int64_t)s.Scale(), z = x.Precision() - 1;
+    bool negative = x.IsNegative() && (n & 1) != 0;
+    int64_t kn = k * n;
+    if (n > 0)
+    {
+        if (z * n + 1 <= digits) return false;
+        int32_t scale = FullDecimal::CheckScale(digits - 1 - kn);
+        FullInt m = MultiplyByPow10(FullInt(1), digits - 1);
+        result = FullDecimal(negative ? -m : m, scale);
+        return true;
+    }
+    FullDecimal b(FullInt(negative ? -1 : 1), FullDecimal::CheckScale(kn));
+    result = DivideCore(FullDecimal(1), b, digits, mode);
+    return true;
+}
+
 }  // namespace
 
 FullDecimal Sqrt(const FullDecimal& value) { return RootCore(value, 2, 0, RoundingMode::HalfEven); }
@@ -1132,6 +1155,8 @@ bool PowIntegerRounded(const FullDecimal& x, int64_t n, int32_t digits, Rounding
 FullDecimal Pow(const FullDecimal& value, int32_t exponent, int32_t digits, RoundingMode mode)
 {
     CheckRootArguments(digits, mode);
+    FullDecimal ten;
+    if (exponent != 0 && !value.IsZero() && TryPowOfTen(value, exponent, digits, mode, ten)) return ten;
     if (exponent != 0 && !value.IsZero())
     {
         // an exact power far longer than the precision: rounded from e^(n ln|x|) instead (C# Pow; the exact

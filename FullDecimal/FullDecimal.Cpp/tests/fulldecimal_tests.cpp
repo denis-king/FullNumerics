@@ -746,6 +746,23 @@ static void Audit2K2()
     Expect("RootN(101^2000-1) Floor", Timed("K2p", [&] { return fullnumerics::RootN(fullnumerics::Pow(FullDecimal(101), 2000) - one, 2000, 19, RoundingMode::Floor); }), "100.9999999999999999", "K2");
 }
 
+// audit of 2026-12-29, I14: Pow(+-10^k, n, digits) without the exact power (C# I14_PowOfPowersOfTen)
+static void Audit2I14()
+{
+    using fullnumerics::RoundingMode;
+    auto P = [](const std::string& t) { return FullDecimal::Parse(t); };
+    RoundingMode h = RoundingMode::HalfEven;
+    Expect("Pow(1000, 24154000, 5)", Timed("I14a", [&] { return fullnumerics::Pow(FullDecimal(1000), 24154000, 5, h); }), "1.0000E+72462000", "I14");
+    Expect("Pow(10.0, 24154000, 5)", Timed("I14b", [&] { return fullnumerics::Pow(P("10.0"), 24154000, 5, h); }), "1.0000E+24154000", "I14");
+    Expect("Pow(1000, -24154000, 5)", Timed("I14c", [&] { return fullnumerics::Pow(FullDecimal(1000), -24154000, 5, h); }), "1E-72462000", "I14");
+    Expect("Pow(-1000, 3, 4)", fullnumerics::Pow(FullDecimal(-1000), 3, 4, h).ToString(), "-1.000E+9", "I14");
+    Expect("Pow(1000, 2, 19)", fullnumerics::Pow(FullDecimal(1000), 2, 19, h).ToString(), "1000000", "I14");
+    Expect("Pow(10.0, 3, 19)", fullnumerics::Pow(P("10.0"), 3, 19, h).ToString(), "1000.000", "I14");
+    Expect("Pow(10.0, 3, 2)", fullnumerics::Pow(P("10.0"), 3, 2, h).ToString(), "1.0E+3", "I14");
+    Expect("Pow(0.010, -2, 5)", fullnumerics::Pow(P("0.010"), -2, 5, h).ToString(), "1E+4", "I14");
+    Expect("Pow(1000, -2, 3)", fullnumerics::Pow(FullDecimal(1000), -2, 3, h).ToString(), "0.000001", "I14");
+}
+
 // stage 11e: Add / Subtract (equal scales) and Multiply write into result's buffer: a fresh result,
 // one that held a longer value, and result aliasing a, b or both, against the mantissas' arithmetic
 static void InPlace()
@@ -827,6 +844,7 @@ int main()
     AuditScenarios();
     Audit2K1();
     Audit2K2();
+    Audit2I14();
     InPlace();
     RunFile("double", [](auto& f, auto& line) {
         double d = std::bit_cast<double>(std::stoull(f[1], nullptr, 16));

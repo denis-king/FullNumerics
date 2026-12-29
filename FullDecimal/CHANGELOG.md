@@ -17,6 +17,9 @@ The FullDecimal package (NuGet `FullDecimal`, C++ `FullDecimal::FullDecimal`, vc
   limit counted only the digits asked for; it now counts the arguments' digits too (audit K2). C# and C++.
 - C#: `StripTrailingZeros()` of a long value was quadratic (10^300000: 1.5 s, 10^1000000: 31 s); it now
   strips as the division does (7-17 ms), and so do `Pow`, `Log10` and `Log2`, which call it (audit I13).
+- `Pow(x, n, digits)` of a power of ten (`1000`, `10.0`, a mantissa 10^z) built the exact power:
+  `Pow(1000, 24154000, 5)` took 4 s, with a mantissa of 10^29 it ran out of memory in C# and took 131 s in
+  C++. The result is now built directly, in the same form as before (audit I14). C# and C++.
 
 ## 0.1.0-preview.1
 

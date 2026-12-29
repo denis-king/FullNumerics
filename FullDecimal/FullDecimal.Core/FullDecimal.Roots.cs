@@ -307,6 +307,7 @@ namespace FullNumerics
         public static FullDecimal Pow(FullDecimal value, int exponent, int digits, RoundingMode mode)
         {
             CheckRootArguments(digits, mode);
+            if (exponent != 0 && !value.IsZero && TryPowOfTen(in value, exponent, digits, mode, out FullDecimal ten)) return ten;
             if (exponent != 0 && !value.IsZero)
             {
                 // an exact power far longer than the precision: rounded from e^(n·ln|x|) instead (stage 11k; the
@@ -318,6 +319,33 @@ namespace FullNumerics
             if (value.IsZero) throw new DivideByZeroException();
             FullDecimal p = PowExact(in value, -(long)exponent);
             return DivideCore(One, in p, digits, mode);
+        }
+
+        // x = ±10^k (a mantissa ±10^z): x^n = ±10^(kn) built directly, as the ordinary path would give it. The
+        // exact power is z·n zeros long and Ziv's loop cannot decide on it (it is a rounding boundary), so
+        // Pow(1000, 24154000, 5) built 72 million digits (audit of 2026-12-29, I14). False when the exact power
+        // is short (z·n + 1 ≤ digits: the ordinary path keeps its zeros) or x is not a power of ten
+        private static bool TryPowOfTen(in FullDecimal x, int n, int digits, RoundingMode mode, out FullDecimal result)
+        {
+            result = default;
+            FullDecimal s = x.StripTrailingZeros();
+            if (s._big is not null || s._hi != 0 || s._lo != 1) return false;
+            long k = -(long)s.Scale, z = x.Precision - 1;
+            bool negative = x.IsNegative && (n & 1) != 0;
+            long kn = k * n;
+            if (n > 0)
+            {
+                if (z * n + 1 <= digits) return false;
+                // rounded to exactly digits digits: 10^(digits − 1) at the scale that makes it 10^(kn)
+                int scale = CheckScale(digits - 1 - kn);
+                FullInt m = FullInt.MultiplyByPow10(FullInt.One, digits - 1);
+                result = FromMantissa(negative ? -m : m, scale, copy: false);
+                return true;
+            }
+            // 1 / (±10^(k·|n|)) by the explicit division, as the ordinary path, on the short form of the power
+            var b = new FullDecimal(0, 1, negative, CheckScale(kn));
+            result = DivideCore(One, in b, digits, mode);
+            return true;
         }
 
         // exact x^n, n ≥ 0 (up to 2^31)
