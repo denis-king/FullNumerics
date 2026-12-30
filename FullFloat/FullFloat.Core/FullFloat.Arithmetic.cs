@@ -64,6 +64,15 @@ namespace FullNumerics
         // ±ia·2^ea ± ib·2^eb rounded once; ia, ib > 0 (ia may be an unnormalized product: the fused multiply-add)
         private static FullFloat SumExact(bool na, FullInt ia, long ea, bool nb, FullInt ib, long eb, int bits, RoundingMode mode)
         {
+            if (!ExactSum(na, ia, ea, nb, ib, eb, bits, out bool negative, out FullInt sum, out long e))
+                return MakeZero(ZeroSumSign(na, nb, mode), bits);
+            return FromExact(negative, sum, e, false, bits, mode);
+        }
+
+        // ±ia·2^ea ± ib·2^eb as ±sum·2^e, exact for every rounding to `bits` (a far smaller term is
+        // replaced by one that rounds alike); false for an exact zero
+        private static bool ExactSum(bool na, FullInt ia, long ea, bool nb, FullInt ib, long eb, int bits, out bool negative, out FullInt sum, out long e)
+        {
             long topA = ia.GetBitLength() - 1 + ea, topB = ib.GetBitLength() - 1 + eb;
             if (topB > topA)
             {
@@ -78,12 +87,21 @@ namespace FullNumerics
             {
                 ib = FullInt.One; eb = unit - 1;
             }
-            long e = Math.Min(ea, eb);
+            e = Math.Min(ea, eb);
             FullInt x = ia << checked((int)(ea - e)), y = ib << checked((int)(eb - e));
-            FullInt sum = (na ? -x : x) + (nb ? -y : y);
-            if (sum.IsZero) return MakeZero(ZeroSumSign(na, nb, mode), bits);
-            bool negative = sum.IsNegative;
-            return FromExact(negative, negative ? -sum : sum, e, false, bits, mode);
+            sum = (na ? -x : x) + (nb ? -y : y);
+            negative = sum.IsNegative;
+            if (negative) sum = -sum;
+            return !sum.IsZero;
+        }
+
+        // ±(numerator·2^e / denominator) rounded once: the quotient with at least bits + 2 bits, the
+        // remainder as the sticky bit. numerator, denominator > 0
+        private static FullFloat QuotientExact(bool negative, FullInt numerator, long e, FullInt denominator, int bits, RoundingMode mode)
+        {
+            long shift = Math.Max(0, bits + 2L + denominator.GetBitLength() - numerator.GetBitLength());
+            var (q, r) = FullInt.DivRem(numerator << checked((int)shift), denominator);
+            return FromExact(negative, q, e - shift, !r.IsZero, bits, mode);
         }
 
         // ---- multiplication ----
@@ -146,10 +164,7 @@ namespace FullNumerics
             }
             if (IsCompactCase(a, b, bits)) return DivideCompact(a, b, bits, mode);
             FullInt ia = a.Magnitude(out long ea), ib = b.Magnitude(out long eb);
-            // the quotient with at least bits + 2 bits; the remainder is the sticky bit
-            long shift = Math.Max(0, bits + 2L + ib.GetBitLength() - ia.GetBitLength());
-            var (q, r) = FullInt.DivRem(ia << checked((int)shift), ib);
-            return FromExact(negative, q, ea - eb - shift, !r.IsZero, bits, mode);
+            return QuotientExact(negative, ia, ea - eb, ib, bits, mode);
         }
 
         // ---- square root ----
