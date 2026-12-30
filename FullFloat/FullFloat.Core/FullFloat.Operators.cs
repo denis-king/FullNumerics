@@ -49,7 +49,9 @@ namespace FullNumerics
         private static FullInt DecimalParts(decimal value, out int scale, out bool negative)
         {
             int[] b = decimal.GetBits(value);
-            negative = b[3] < 0;
+            // a decimal zero is +0 whatever its sign bit: decimal hides that bit (-0.0m == 0m, and it appears
+            // by itself, Math.Round(-0.4m)), so it must not decide between +∞ and -∞ in x / d
+            negative = b[3] < 0 && (b[0] | b[1] | b[2]) != 0;
             scale = (b[3] >> 16) & 0xFF;
             Span<ulong> w = stackalloc ulong[2];
             w[0] = (uint)b[2];

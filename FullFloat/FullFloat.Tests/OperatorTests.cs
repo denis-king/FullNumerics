@@ -272,4 +272,29 @@ public class OperatorTests
         Assert.IsTrue(big == (1L << 60) + 1 && big > (1L << 60) && big != (double)(1L << 60) && big > 1152921504606846976.0);
         Assert.IsTrue((FullFloat)ulong.MaxValue == ulong.MaxValue && (FullFloat)ulong.MaxValue < 18446744073709551616.0);
     }
+
+    [TestMethod]
+    public void ADecimalZeroIsPositiveWhateverItsSignBit()
+    {
+        decimal nz = Math.Round(-0.4m);                    // a zero with the sign bit set
+        Assert.IsTrue(decimal.GetBits(nz)[3] < 0 && nz == 0m);
+        FullFloat one = FullFloat.One, minusOne = FullFloat.NegativeOne;
+        foreach (decimal z in new[] { nz, -0.0m, decimal.Negate(0m), 0m, 0.000m })
+        {
+            Assert.IsTrue(FullFloat.IsPositiveInfinity(one / z));
+            Assert.IsTrue(FullFloat.IsNegativeInfinity(minusOne / z));
+            Assert.AreEqual("0", (one * z).ToString());
+            Assert.AreEqual("-0", (minusOne * z).ToString());
+            Assert.AreEqual("0", (z * one).ToString());
+            Assert.AreEqual("0", (z / one).ToString());
+            Assert.AreEqual("-0", (z / minusOne).ToString());
+            Assert.AreEqual("0", (FullFloat.Zero + z).ToString());
+            Assert.AreEqual("0", (z + FullFloat.NegativeZero).ToString());
+            Assert.AreEqual("-0", (FullFloat.NegativeZero - z).ToString());
+            Assert.AreEqual("0", (z - FullFloat.Zero).ToString());
+            Assert.AreEqual("0", FullFloat.FromDecimal(z, 64).ToString());
+            Assert.IsTrue(FullFloat.IsNaN(FullFloat.Zero / z));
+        }
+    }
+
 }
