@@ -297,4 +297,38 @@ public class OperatorTests
         }
     }
 
+    [TestMethod]
+    public void NullIsNotAValueAndIsBelowEveryValue()
+    {
+#pragma warning disable CS8073, CS0472   // "always false": the point of the test
+        FullInt? none = null;
+        FullInt seven = new FullInt(7);
+        foreach (FullFloat x in new[] { FullFloat.One, FullFloat.Zero, FullFloat.NegativeInfinity, FullFloat.NaN, (FullFloat)7 })
+        {
+            Assert.IsFalse(x.Equals(null));
+            Assert.IsFalse(x.Equals(none));
+            Assert.IsFalse(x.Equals((object?)null));
+            Assert.AreEqual(1, x.CompareTo(null));
+            Assert.AreEqual(1, x.CompareTo(none));
+            Assert.AreEqual(1, ((IComparable)x).CompareTo(null));
+            Assert.IsFalse(x == null);
+            Assert.IsTrue(x != null);
+            Assert.IsFalse(null == x);
+            Assert.IsTrue(null != x);
+            Assert.IsFalse(x == none);
+            Assert.IsTrue(none != x);
+        }
+        // a FullInt that is there compares by value, as before
+        FullFloat s = 7;
+        Assert.IsTrue(s == seven && seven == s && !(s != seven) && s.Equals(seven) && s.CompareTo(seven) == 0);
+        Assert.IsTrue(FullFloat.One != seven && FullFloat.One.CompareTo(seven) < 0 && !FullFloat.One.Equals(seven));
+        Assert.IsFalse(FullFloat.NaN == seven);
+        Assert.IsTrue(FullFloat.NaN != seven);
+        // order and arithmetic with a missing number stay an error
+        Assert.ThrowsException<ArgumentNullException>(() => s < none!);
+        Assert.ThrowsException<ArgumentNullException>(() => s + none!);
+#pragma warning restore CS8073, CS0472
+    }
+
+
 }

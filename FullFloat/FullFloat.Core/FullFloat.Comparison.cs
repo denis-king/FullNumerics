@@ -62,6 +62,22 @@ namespace FullNumerics
             throw new ArgumentException("The object is not a FullFloat.", nameof(obj));
         }
 
+        // ---- null (audit 2026-12-29, I22). A null literal converts to FullInt and from there to FullFloat,
+        //      and that conversion throws: without these members x == null, x.Equals(null) and
+        //      x.CompareTo(null) compile and throw. As double and decimal: a value never equals null,
+        //      and null is below every value. Order (<) and arithmetic with a null FullInt still throw. ----
+
+        public static bool operator ==(FullFloat left, FullInt? right) => right is not null && left == (FullFloat)right;
+        public static bool operator !=(FullFloat left, FullInt? right) => !(left == right);
+        public static bool operator ==(FullInt? left, FullFloat right) => right == left;
+        public static bool operator !=(FullInt? left, FullFloat right) => !(right == left);
+
+        /// <summary>False for null; otherwise equality by value with the integer.</summary>
+        public bool Equals(FullInt? other) => other is not null && Equals((FullFloat)other);
+
+        /// <summary>1 for null (null is below every value); otherwise the order against the integer.</summary>
+        public int CompareTo(FullInt? other) => other is null ? 1 : CompareTo((FullFloat)other);
+
         // ---- the hash (design §3.1): the value modulo P = 2^61 - 1, without a division ----
 
         private const ulong P61 = (1UL << 61) - 1;
