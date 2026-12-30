@@ -141,8 +141,8 @@ namespace FullNumerics
         public static double Log10(FullInt value) { ThrowIfNull(value, nameof(value)); return Log(value, 10); }
 
         /// <summary>
-        /// The logarithm in baseValue as a double: BigInteger's (of .NET 8 and later) to the bit,
-        /// its special cases too, except that a power of two in base 2 is always exact.
+        /// The logarithm in baseValue as a double: computed as BigInteger's (of .NET 8 and later; the
+        /// last bit can depend on the CPU, as BigInteger's does), its special cases too, except that a power of two in base 2 is always exact.
         /// </summary>
         public static double Log(FullInt value, double baseValue)
         {

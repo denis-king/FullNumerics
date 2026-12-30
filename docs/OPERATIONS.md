@@ -45,7 +45,7 @@ The public surface of `FullNumerics.FullInt` (C#). The engine, the cores and the
 | `FullInt.Add(a, b)`, `Subtract`, `Multiply`, `Divide`, `Remainder` | As the operators (`BigInteger`'s static forms) |
 | `FullInt.Pow(a, n)` | `n ≥ 0` (`int`); `ArgumentOutOfRangeException` otherwise |
 | `-a`, `+a`, `FullInt.Negate(a)`, `FullInt.Abs(a)`, `FullInt.CopySign(a, sign)` | A new value each time (a zero `sign` counts as positive) |
-| `FullInt.Log(a)`, `Log(a, base)`, `Log10(a)` | A `double`, approximate: .NET 8's `BigInteger` to the bit (`Log(2^k, 2)` is always exactly k; C++: the same formula with `std::log`); NaN for a negative value, −∞ for 0 |
+| `FullInt.Log(a)`, `Log(a, base)`, `Log10(a)` | A `double`, approximate: computed as .NET 8's `BigInteger` (the last bit can depend on the CPU; `Log(2^k, 2)` is always exactly k; C++: the same formula with `std::log`); NaN for a negative value, −∞ for 0 |
 | `++a`, `--a` | A new value |
 
 Every operator allocates a new result. Zero is never negative.

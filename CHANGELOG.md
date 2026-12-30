@@ -35,7 +35,7 @@ In progress: the changes on master since 1.0.0-preview.3.
 - The tuning settings `kara` and `fft` both set far below their defaults (2 and 8) made products and divisions thousands of times slower: the products inside a short transform went through transforms again. Now only from 256 words. The defaults and the tuner's profiles were not affected.
 - .NET: `CreateSaturating` and `CreateTruncating` of NaN give 0, as `BigInteger`'s (they threw `OverflowException`; `CreateChecked` and the infinities still do).
 - .NET: a 32-bit process without the native library (Windows x86 without `FullIntOperations_win_x86.dll`, `browser-wasm` / Blazor) runs on the managed core. 1.0.0-preview.3 threw `DllNotFoundException` or `TypeInitializationException` on most operations (its "Known issues").
-- `Log` and `Log10`: `BigInteger`'s results to the bit (C++: its formula). 1.0.0-preview.3 gave 0.9999999999999999 for `Log10(10)` and 1.9999999999999998 for `Log10(100)`. `Log(2^k, 2)` stays exactly k.
+- `Log` and `Log10`: computed as `BigInteger`'s (C++: its formula), so the results agree but for the last bit on some CPUs. 1.0.0-preview.3 gave 0.9999999999999999 for `Log10(10)` and 1.9999999999999998 for `Log10(100)`. `Log(2^k, 2)` stays exactly k.
 - Zero times a power: `0 << n` and `MultiplyByPow10(0, n)` return at once (they built the shifted words or the power: 0.5 s for n = 30 000 000).
 - .NET: `GetByteCount` and `ToByteArray` of a value past 2^31 bytes throw `OverflowException` (the count wrapped around).
 - .NET: `Parse` with a format whose negative and positive signs are the same text reads a positive number, as `BigInteger`.

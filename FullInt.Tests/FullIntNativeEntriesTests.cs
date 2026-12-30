@@ -45,7 +45,7 @@ namespace FullNumerics.Tests
         }
 
         // every entry the running core imports is in the library it runs on
-        // (the _recipl divisions are AArch64's alone, called there only: DivLean)
+        // (the _recipl divisions are AArch64's alone, the Montgomery product x64's: DivLean, HasNativeMontMul)
         [TestMethod]
         public void NativeEntries_AreExported()
         {
@@ -54,7 +54,7 @@ namespace FullNumerics.Tests
             string dll = core == typeof(FullIntCoreNative64) ? NativeNames.Lib64 : NativeNames.Lib32;
             var lib = NativeLibrary.Load(NativeLibraryResolver.FileName(dll)!, typeof(FullInt).Assembly, null);
             bool arm64 = RuntimeInformation.ProcessArchitecture == Architecture.Arm64;
-            var missing = Imports().Where(i => i.Method.DeclaringType == core && (arm64 || !i.Entry.EndsWith("_recipl"))
+            var missing = Imports().Where(i => i.Method.DeclaringType == core && (arm64 ? !i.Entry.StartsWith("Fullint64MontMul") : !i.Entry.EndsWith("_recipl"))
                 && !NativeLibrary.TryGetExport(lib, i.Entry, out _))
                 .Select(i => i.Entry).Distinct().ToArray();
             Assert.AreEqual("", string.Join(" ", missing));
