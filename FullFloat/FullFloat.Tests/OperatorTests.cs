@@ -127,7 +127,7 @@ public class OperatorTests
         Assert.AreEqual(bits, (x + d).Precision);
         Assert.AreEqual(bits, (d / x).Precision);
         // the order, from the exact difference
-        int order = FullFloat.Sign(scaled - m);
+        int order = (scaled - m).Sign;
         Assert.AreEqual(order == 0, x == d, "== " + what);
         Assert.AreEqual(order == 0, d == x, "== " + what);
         Assert.AreEqual(order != 0, x != d, "!= " + what);
@@ -153,7 +153,7 @@ public class OperatorTests
             decimal d = RandomDecimal(rng);
             int bits = rng.Next(1, 200);
             FullFloat x = FullFloat.FromDecimal(d, bits, (RoundingMode)rng.Next(7));
-            if (FullFloat.IsZero(x)) continue;
+            if (x.IsZero) continue;
             CheckDecimal(rng.Next(2) == 0 ? x : -x, d, 1400);
         }
     }
@@ -165,7 +165,7 @@ public class OperatorTests
         for (int i = 0; i < 60; i++)
         {
             FullFloat x = RandomValue(rng, 20);
-            FullFloat far = FullFloat.FromParts(FullFloat.IsNegative(x), x.ToParts().Magnitude, x.ToParts().Exponent + (rng.Next(2) == 0 ? 100000 : -100000) + rng.Next(-300, 300), x.Precision);
+            FullFloat far = FullFloat.FromParts(x.IsNegative, x.ToParts().Magnitude, x.ToParts().Exponent + (rng.Next(2) == 0 ? 100000 : -100000) + rng.Next(-300, 300), x.Precision);
             CheckDecimal(far, RandomDecimal(rng), 400000);
         }
         // beyond any exact check: only the direction of a far term matters
@@ -330,5 +330,32 @@ public class OperatorTests
 #pragma warning restore CS8073, CS0472
     }
 
+    // the family's names: FullInt and FullDecimal have x.Sign, x.IsZero, x.IsNegative and MinusOne
+    [TestMethod]
+    public void SignPropertiesAndMinusOneAreTheFamilys()
+    {
+        FullFloat three = 3, minus = -3;
+        Assert.AreEqual(1, three.Sign);
+        Assert.AreEqual(-1, minus.Sign);
+        Assert.AreEqual(0, FullFloat.Zero.Sign);
+        Assert.AreEqual(0, FullFloat.NegativeZero.Sign);
+        Assert.AreEqual(1, FullFloat.PositiveInfinity.Sign);
+        Assert.AreEqual(-1, FullFloat.NegativeInfinity.Sign);
+        Assert.ThrowsException<ArithmeticException>(() => FullFloat.NaN.Sign);
 
+        Assert.IsTrue(FullFloat.Zero.IsZero && FullFloat.NegativeZero.IsZero && default(FullFloat).IsZero);
+        Assert.IsFalse(three.IsZero || FullFloat.NaN.IsZero || FullFloat.PositiveInfinity.IsZero);
+
+        Assert.IsTrue(minus.IsNegative && FullFloat.NegativeZero.IsNegative && FullFloat.NegativeInfinity.IsNegative);
+        Assert.IsFalse(three.IsNegative || FullFloat.Zero.IsNegative || FullFloat.NaN.IsNegative);
+
+        Assert.AreEqual(FullFloat.NegativeOne, FullFloat.MinusOne);
+        Assert.AreEqual(-FullFloat.One, FullFloat.MinusOne);
+        Assert.AreEqual(-1, FullFloat.MinusOne.Sign);
+
+        // the parameter names are the family's too
+        Assert.AreEqual((FullFloat)5, FullFloat.Add(left: three, right: 2));
+        Assert.AreEqual((FullFloat)2, FullFloat.Sqrt(value: 4));
+        Assert.AreEqual((FullFloat)7, FullFloat.FusedMultiplyAdd(left: three, right: 2, addend: 1));
+    }
 }

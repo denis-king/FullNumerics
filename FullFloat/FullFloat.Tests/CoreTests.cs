@@ -22,8 +22,8 @@ public class CoreTests
     public void DefaultIsPositiveZeroAtTheDefaultPrecision()
     {
         FullFloat x = default;
-        Assert.IsTrue(FullFloat.IsZero(x));
-        Assert.IsFalse(FullFloat.IsNegative(x));
+        Assert.IsTrue(x.IsZero);
+        Assert.IsFalse(x.IsNegative);
         Assert.AreEqual(128, D);
         Assert.AreEqual(D, x.Precision);
         Assert.AreEqual("0", x.ToString());
@@ -193,9 +193,9 @@ public class CoreTests
         foreach (long v in values)
         {
             FullFloat x = v;
-            if (v == 0) { Assert.IsTrue(FullFloat.IsZero(x)); continue; }
+            if (v == 0) { Assert.IsTrue(x.IsZero); continue; }
             var (m, e) = x.ToParts();
-            Assert.AreEqual(new FullInt(v), FullFloat.IsNegative(x) ? -(m << (int)e) : m << (int)e, v.ToString());
+            Assert.AreEqual(new FullInt(v), x.IsNegative ? -(m << (int)e) : m << (int)e, v.ToString());
             Assert.IsTrue(x == (FullFloat)new FullInt(v));
             Assert.AreEqual(x.GetHashCode(), ((FullFloat)new FullInt(v)).GetHashCode());
         }

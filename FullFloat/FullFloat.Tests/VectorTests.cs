@@ -53,10 +53,10 @@ public class VectorTests
     internal static string Show(FullFloat x)
     {
         if (FullFloat.IsNaN(x)) return "nan";
-        if (FullFloat.IsInfinity(x)) return FullFloat.IsNegative(x) ? "-inf" : "inf";
-        if (FullFloat.IsZero(x)) return FullFloat.IsNegative(x) ? "-0" : "0";
+        if (FullFloat.IsInfinity(x)) return x.IsNegative ? "-inf" : "inf";
+        if (x.IsZero) return x.IsNegative ? "-0" : "0";
         var (m, e) = x.ToParts();
-        return (FullFloat.IsNegative(x) ? "-" : "") + m.ToString(CultureInfo.InvariantCulture) + ":" + e.ToString(CultureInfo.InvariantCulture);
+        return (x.IsNegative ? "-" : "") + m.ToString(CultureInfo.InvariantCulture) + ":" + e.ToString(CultureInfo.InvariantCulture);
     }
 
     private static string Short(string s) => s.Length <= 200 ? s : s.Substring(0, 200) + "...";
