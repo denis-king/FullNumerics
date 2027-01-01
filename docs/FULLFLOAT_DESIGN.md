@@ -225,6 +225,12 @@ working value: F3).
   has 128 bits; multiplied by a 1000-bit value it gives a 1000-bit result with 128 right bits; `One / 3 * x`
   against `x / 3`. The C++ operator wrappers over MPFR have the same rule (the larger of the operands, a
   default for what is unsized); in MPFR itself the destination, which the user sized, sets the precision;
+- *a long integer brings its length as the precision.* The conversion keeps every bit (the owner's
+  requirement: an integer passes without loss), so `(FullFloat)(FullInt.One << 5000)` has 5001 bits, that
+  value divided by 3 has 5001 too, and `(FullFloat)Factorial(1000)` has 8530: the whole expression after it
+  runs at that size. The values are right; the cost is time and memory where 128 bits may have been
+  expected. Who wants the integer at a chosen precision says so, and the rounding is seen in the code:
+  `((FullFloat)n).WithPrecision(128)` now, a conversion with `bits` at stage 4 (audit 2026-12-29, M20);
 - *generic code runs at D unless an input is sized.* The sum of `T.One / T.CreateChecked(k)` has 128 bits
   whatever the caller wanted; seeded at 1000 bits it stores 1000 with 128 right.
 
