@@ -1,5 +1,5 @@
 # FullFloat golden vectors: add
-# generator: FullFloat/tools/gen_vectors.py version 1, seed 20261229 (per-file stream: random.Random('20261229:add'))
+# generator: FullFloat/tools/gen_vectors.py version 2, seed 20261229 (per-file stream: random.Random('20261229:add'))
 # reference: gmpy2 2.3.2 (MPFR 4.2.2); exponent range -2^30 <= E <= 2^30 - 2
 # line: <mode> <bits> <precision>:<value> ... = <value>; a value is nan, inf, -inf, 0, -0 or <m>:<e> = m * 2^e
 # modes: HalfEven = RNDN, Down = RNDZ, Up = RNDA, Floor = RNDD, Ceiling = RNDU; HalfUp, HalfDown derived (see the generator)
