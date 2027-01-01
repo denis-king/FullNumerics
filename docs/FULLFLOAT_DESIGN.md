@@ -248,8 +248,13 @@ of the computation they enter; then `x1000 * T.Pi` is right to 1000 bits. It doe
   `FromDouble(d, 53)`, constants only as `a * 2`, `FromDouble(0.5, 53)`, `Pi(53)`, the accumulator from
   `Zero.WithPrecision(53)`; one `One`, `Zero`, `(FullFloat)n`, `Pi`, `Parse(text)` or any generic `T.…` lifts
   everything after it to 128, silently; and there are no subnormals. Per operation it is simpler:
-  `(double)(x op y)` on converted doubles at D gives the IEEE result of one `+ − × ÷ √` (to be pinned by
-  vectors).
+  `(double)(x op y)` on converted doubles at D gives the IEEE result of one `+ − × ÷ √` (pinned by a test on
+  30 000 pairs, subnormal results included: 128 bits are more than 2 · 53 + 2). **Not so for the fused
+  multiply-add**: its exact result may need over 2000 bits (a product near 2^-1074 plus an addend near
+  2^1023), so at D, and at `bits: 53` too when the result is subnormal, the conversion rounds a second time
+  and the last bit may differ; only the exact result converts right: `FusedMultiplyAdd(x, y, z, 4400)` for
+  doubles (audit 2026-12-29, M20). The list of exceptions from arithmetic is in §5: bad arguments, the
+  resource rule, `Sign` of NaN, a null FullInt in an operator or an ordering.
 - **The designated cure for work below D and for generic code: a fixed-precision wrapper, later**
   (`FullFloat<TBits>` on net8, or a sample struct whose operators call `Add(a, b, 53, mode)`): no hidden
   state. **What it asks of stage 4: every operator, function, constant, conversion and `Parse` has an
