@@ -479,6 +479,7 @@ What it says:
 | F10 | Where the arithmetic lives | **decided:** the float logic in FullFloat, integer word operations and a public `RoundAway` in FullInt (§6), dependency `>=`, the family's word order most significant first |
 | F11 | The precision of integers and constants | **decided 2026-12-28: rule N (§4)**: the larger of the two wins, no flag; what nobody sized has the default. Y and P may be tried later in branches of their own, on stage 4's programs |
 | F12 | C++ at once, or later | **decided 2026-12-28: C++ from stage 5**, when the base is settled (principle 6) |
+| F13 | **How a precision is given** (the family's Q21: an `int` that may mean an argument or a precision, `Log(x, 2)`, `Round(x, 3)`, `Pow(x, 2)`) | **open, the owner's direction 2027-01-01: a separate `Precision` parameter type** (clearer and safer; the compiler tells it from an argument, the unit is seen: bits or digits). Longer to write, so with it a way not to write it each time is to be designed, as FullDecimal plans: **a default or a scope the `Precision` parameter can take its value from**. That touches F1 (no ambient setting; a scope was rejected in §4 because a result then depends on hidden state): to be weighed again, with FullDecimal's rules for a later setting (its O4). Details, one type for the family or one per package, and whether plain `int bits` stays on the operations without a second integer: before stage 4, together with the FullDecimal session |
 
 ## 10. Plan
 
