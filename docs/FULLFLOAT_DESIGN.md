@@ -1,7 +1,8 @@
 # FullFloat: design
 
 Status: **agreed 2026-12-28 (fourth draft): the architecture and the plan are accepted by the owner; stages
-1-3 can start.** No code yet, only a throwaway probe (§8). §1-§10 are the current design, each rule once;
+1-3 can start.** Stage 1 is written (FullFloat/, branch dev/float: the slow core, the compact path to 128 bits,
+the mixed operators, MPFR vectors); stage 3 has not started, the figures of §8 are a throwaway probe's. §1-§10 are the current design, each rule once;
 §9 is the table of decisions. The appendix keeps how the decisions were reached (six review rounds by independent
 sessions, the claims checked against the code); **where the appendix differs from §1-§10, it is superseded.**
 
@@ -99,7 +100,7 @@ model); the length derived from the precision (the first draft); a mantissa long
 ### 3.2 The C# struct
 
 ```csharp
-public readonly struct FullFloat          // 32 bytes; 24 with a 64-bit compact form (F6)
+public readonly struct FullFloat          // 32 bytes in a 64-bit process (28 in 32-bit); 24 with a 64-bit compact form (F6)
 {
     private readonly ulong[]? _big;       // null = compact: M of 1 or 2 words, or a special value
     private readonly ulong    _hi, _lo;   // compact M, top bit of _hi set

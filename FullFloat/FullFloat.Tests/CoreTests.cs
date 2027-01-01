@@ -27,7 +27,8 @@ public class CoreTests
         Assert.AreEqual(128, D);
         Assert.AreEqual(D, x.Precision);
         Assert.AreEqual("0", x.ToString());
-        Assert.AreEqual(32, System.Runtime.CompilerServices.Unsafe.SizeOf<FullFloat>());
+        // a reference and 24 bytes of fields: 32 bytes in a 64-bit process, 28 in a 32-bit one
+        Assert.AreEqual(24 + IntPtr.Size, System.Runtime.CompilerServices.Unsafe.SizeOf<FullFloat>());
     }
 
     [TestMethod]
