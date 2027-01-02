@@ -11,10 +11,10 @@ name: CI
 on:
   push:
     branches: [ master ]
-    paths-ignore: [ 'docs/**', '**/*.md', 'LICENSE' ]
+    paths-ignore: [ 'docs/**', '**/*.md', 'LICENSE', 'FullDecimal/**', 'FullFloat/**', '.github/workflows/fulldecimal*.yml', '.github/workflows/fullfloat.yml' ]
   pull_request:
     branches: [ master ]
-    paths-ignore: [ 'docs/**', '**/*.md', 'LICENSE' ]
+    paths-ignore: [ 'docs/**', '**/*.md', 'LICENSE', 'FullDecimal/**', 'FullFloat/**', '.github/workflows/fulldecimal*.yml', '.github/workflows/fullfloat.yml' ]
   workflow_dispatch:
 
 concurrency:
