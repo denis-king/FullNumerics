@@ -22,8 +22,15 @@ The modes against MPFR (FullInt's names; the same word means different things):
 The exponent range is FullFloat's working one (design §3.4): -2^30 <= E <= 2^30 - 2 with the
 value in [2^E, 2^(E+1)), which is MPFR's emin = 1 - 2^30, emax = 2^30 - 1 (MPFR's exponent is E + 1).
 
-+, -, * in the ordinary range are also checked against a plain integer reference in this file.
++, -, * and the fused multiply-add in the ordinary range are also checked against a plain integer
+reference in this file.
+
+  gen_vectors.py [names]            writes the files (all, or the named ones)
+  gen_vectors.py --check [names]    regenerates in memory and compares with the committed files
+                                    (the vector lines; the header names the versions and is not compared);
+                                    exit code 1 on any difference
 """
+import argparse
 import os
 import random
 import sys
@@ -31,7 +38,7 @@ import sys
 import gmpy2
 from gmpy2 import mpfr, mpz
 
-VERSION = 1
+VERSION = 2
 SEED = 20261229
 EMIN, EMAX = -(1 << 30), (1 << 30) - 2
 MODES = ["HalfEven", "HalfUp", "HalfDown", "Down", "Up", "Floor", "Ceiling"]
@@ -122,17 +129,23 @@ def run(op, xs, bits, rnd):
         return OPS[op](*xs)
 
 
-# ---- the exact result of +, -, * as (negative, m, e), for the tie below the smallest number
+# ---- the exact result of +, -, * and fma as (negative, m, e), for the tie below the smallest number
 #      and for the integer reference; None when not available (special operands, far exponents)
 
 def exact(op, vs):
+    if op == "fma" and vs[2][0] == "zero" and vs[0][0] == "f" and vs[1][0] == "f":
+        return exact("mul", vs[:2])                     # a * b + 0: the product alone
     if any(v[0] != "f" for v in vs):
         return None
     if op == "mul":
         a, b = vs
         return (a[1] != b[1], a[2] * b[2], a[3] + b[3])
+    if op == "fma":                                     # the exact product, then the sum below
+        a, b, c = vs
+        a, b, op = ("f", a[1] != b[1], a[2] * b[2], a[3] + b[3]), c, "add"
     if op in ("add", "sub"):
-        a, b = vs
+        if len(vs) == 2:
+            a, b = vs
         nb = b[1] != (op == "sub")
         if abs(a[3] - b[3]) > 40000:
             return None
@@ -462,6 +475,44 @@ def gen_fma(rng):
         gap = rng.choice([bits, bits + 1, bits + 2, pa + pb, pa + pb + 1, 5000, 1 << 28])
         c = number(rng, pc, top=top_of(a) + top_of(b) + rng.choice([-gap, gap]))
         all_modes(out, "fma", [a, b, c], bits)
+    # ---- the ends of the range (version 2): each block draws after the ones above, which stay as they were
+    for _ in range(60):                                 # the top: the product at the limit, c pushes over or pulls back
+        p = rng.choice([1, 2, 5, 64, 100, 130])
+        a = number(rng, p, top=1 << 29)
+        b = number(rng, p, top=EMAX - (1 << 29) + rng.randint(-2, 1))
+        c = number(rng, rng.choice([1, 3, 64, 130]), top=EMAX - rng.choice([0, 0, 1, 2, 70, 300]))
+        all_modes(out, "fma", [a, b, c], rng.choice([p, 1, 3, 64, 128]))
+    for _ in range(80):                                 # the bottom: the product below or at the smallest number
+        p = rng.choice([1, 2, 3, 5, 64, 130])
+        a = number(rng, p, top=-(1 << 29))
+        b = number(rng, p, top=EMIN + (1 << 29) + rng.randint(-3, 1))
+        k = rng.random()
+        if k < 0.35:
+            c = ("zero", rng.random() < 0.5, 64)
+        else:
+            c = number(rng, rng.choice([1, 2, 3, 64]), top=EMIN + rng.choice([0, 0, 1, 2]))
+        all_modes(out, "fma", [a, b, c], rng.choice([p, 1, 2, 3, 64, 128]))
+    for _ in range(30):                                 # exactly half the smallest number, and a hair off it
+        x = rng.randint(-(1 << 29), 0)
+        a = F(rng.random() < 0.5, 1, x, rng.choice([1, 64]))
+        b = F(rng.random() < 0.5, rng.choice([1, 1, 3]), EMIN - 1 - x - rng.choice([0, 1]), rng.choice([2, 64]))
+        all_modes(out, "fma", [a, b, ("zero", rng.random() < 0.5, 64)], rng.choice([1, 2, 64, 128]))
+    for _ in range(60):                                 # c cancels a product at the bottom: what is left is below the smallest
+        pa, pb = rng.randint(2, 70), rng.randint(2, 70)
+        a = number(rng, pa, top=-(1 << 29))
+        b = number(rng, pb, top=EMIN + (1 << 29) + rng.choice([0, 1, 2, 3]))
+        m = a[2] * b[2]
+        e = a[3] + b[3]
+        if m.bit_length() - 1 + e < EMIN:
+            b = F(b[1], b[2], b[3] + 1, pb)
+            e += 1
+        keep = rng.randint(1, min(m.bit_length(), 64))   # c takes the top bits of the product
+        drop = m.bit_length() - keep
+        mc = m >> drop
+        if mc.bit_length() - 1 + e + drop < EMIN:
+            continue
+        c = F(a[1] == b[1], mc, e + drop, max(keep, rng.choice([1, 64])))
+        all_modes(out, "fma", [a, b, c], rng.choice([1, 2, 3, 64, 128]))
     return out
 
 
@@ -485,19 +536,51 @@ def main():
         "sqrt": gen_sqrt,
         "fma": gen_fma,
     }
-    only = sys.argv[1:]
-    for name, gen in files.items():
-        if only and name not in only:
-            continue
+    parser = argparse.ArgumentParser(description="FullFloat golden vectors (MPFR through gmpy2).")
+    parser.add_argument("--check", action="store_true",
+                        help="regenerate in memory and compare with the committed files; exit code 1 on a difference")
+    parser.add_argument("names", nargs="*", metavar="name",
+                        help="the files to write or check (default: all): " + ", ".join(files))
+    args = parser.parse_args()                          # an unknown flag or name is an error, not a silent "0 files"
+    for n in args.names:
+        if n not in files:
+            parser.error("unknown name '%s' (the names: %s)" % (n, ", ".join(files)))
+    names = [n for n in files if not args.names or n in args.names]
+    differences = 0
+    for name in names:
         rng = random.Random("%d:%s" % (SEED, name))
-        lines = gen(rng)
+        lines = files[name](rng)
+        path = os.path.join(target, name + ".txt")
+        if args.check:
+            if not os.path.exists(path):
+                print("%s: the file is missing" % name)
+                differences += 1
+                continue
+            with open(path, newline="") as f:
+                have = [l for l in f.read().replace("\r\n", "\n").split("\n") if l and not l.startswith("#")]
+            bad = sum(1 for x, y in zip(have, lines) if x != y) + abs(len(have) - len(lines))
+            if bad:
+                first = next((i for i, (x, y) in enumerate(zip(have, lines)) if x != y), min(len(have), len(lines)))
+                print("%s: %d of %d vectors differ; the first, vector %d:" % (name, bad, len(lines), first + 1))
+                print("  file:      %s" % (have[first] if first < len(have) else "(none)")[:300])
+                print("  generator: %s" % (lines[first] if first < len(lines) else "(none)")[:300])
+                differences += 1
+            else:
+                print("%s: %d vectors, the same" % (name, len(lines)))
+            continue
         mpfr_version = gmpy2.mpfr_version().replace("MPFR ", "")
-        with open(os.path.join(target, name + ".txt"), "w", newline="\n") as f:
+        with open(path, "w", newline="\n") as f:
             f.write(HEADER.format(name=name, version=VERSION, seed=SEED, gmpy2=gmpy2.version(), mpfr=mpfr_version))
             f.write("\n".join(lines))
             f.write("\n")
         print("%s: %d vectors" % (name, len(lines)))
     print("checked against the integer reference: %d" % CHECKED[0])
+    if args.check:
+        if not names:
+            print("nothing was checked")
+            sys.exit(1)
+        if differences:
+            sys.exit(1)
 
 
 if __name__ == "__main__":

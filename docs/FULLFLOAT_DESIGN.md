@@ -1,7 +1,8 @@
 # FullFloat: design
 
 Status: **agreed 2026-12-28 (fourth draft): the architecture and the plan are accepted by the owner; stages
-1-3 can start.** No code yet, only a throwaway probe (§8). §1-§10 are the current design, each rule once;
+1-3 can start.** Stage 1 is written (FullFloat/, branch dev/float: the slow core, the compact path to 128 bits,
+the mixed operators, MPFR vectors); stage 3 has not started, the figures of §8 are a throwaway probe's. §1-§10 are the current design, each rule once;
 §9 is the table of decisions. The appendix keeps how the decisions were reached (six review rounds by independent
 sessions, the claims checked against the code); **where the appendix differs from §1-§10, it is superseded.**
 
@@ -99,7 +100,7 @@ model); the length derived from the precision (the first draft); a mantissa long
 ### 3.2 The C# struct
 
 ```csharp
-public readonly struct FullFloat          // 32 bytes; 24 with a 64-bit compact form (F6)
+public readonly struct FullFloat          // 32 bytes in a 64-bit process (28 in 32-bit); 24 with a 64-bit compact form (F6)
 {
     private readonly ulong[]? _big;       // null = compact: M of 1 or 2 words, or a special value
     private readonly ulong    _hi, _lo;   // compact M, top bit of _hi set
@@ -225,6 +226,12 @@ working value: F3).
   has 128 bits; multiplied by a 1000-bit value it gives a 1000-bit result with 128 right bits; `One / 3 * x`
   against `x / 3`. The C++ operator wrappers over MPFR have the same rule (the larger of the operands, a
   default for what is unsized); in MPFR itself the destination, which the user sized, sets the precision;
+- *a long integer brings its length as the precision.* The conversion keeps every bit (the owner's
+  requirement: an integer passes without loss), so `(FullFloat)(FullInt.One << 5000)` has 5001 bits, that
+  value divided by 3 has 5001 too, and `(FullFloat)Factorial(1000)` has 8530: the whole expression after it
+  runs at that size. The values are right; the cost is time and memory where 128 bits may have been
+  expected. Who wants the integer at a chosen precision says so, and the rounding is seen in the code:
+  `((FullFloat)n).WithPrecision(128)` now, a conversion with `bits` at stage 4 (audit 2026-12-29, M20);
 - *generic code runs at D unless an input is sized.* The sum of `T.One / T.CreateChecked(k)` has 128 bits
   whatever the caller wanted; seeded at 1000 bits it stores 1000 with 128 right.
 
@@ -241,8 +248,13 @@ of the computation they enter; then `x1000 * T.Pi` is right to 1000 bits. It doe
   `FromDouble(d, 53)`, constants only as `a * 2`, `FromDouble(0.5, 53)`, `Pi(53)`, the accumulator from
   `Zero.WithPrecision(53)`; one `One`, `Zero`, `(FullFloat)n`, `Pi`, `Parse(text)` or any generic `T.…` lifts
   everything after it to 128, silently; and there are no subnormals. Per operation it is simpler:
-  `(double)(x op y)` on converted doubles at D gives the IEEE result of one `+ − × ÷ √` (to be pinned by
-  vectors).
+  `(double)(x op y)` on converted doubles at D gives the IEEE result of one `+ − × ÷ √` (pinned by a test on
+  30 000 pairs, subnormal results included: 128 bits are more than 2 · 53 + 2). **Not so for the fused
+  multiply-add**: its exact result may need over 2000 bits (a product near 2^-1074 plus an addend near
+  2^1023), so at D, and at `bits: 53` too when the result is subnormal, the conversion rounds a second time
+  and the last bit may differ; only the exact result converts right: `FusedMultiplyAdd(x, y, z, 4400)` for
+  doubles (audit 2026-12-29, M20). The list of exceptions from arithmetic is in §5: bad arguments, the
+  resource rule, `Sign` of NaN, a null FullInt in an operator or an ordering.
 - **The designated cure for work below D and for generic code: a fixed-precision wrapper, later**
   (`FullFloat<TBits>` on net8, or a sample struct whose operators call `Add(a, b, 53, mode)`): no hidden
   state. **What it asks of stage 4: every operator, function, constant, conversion and `Parse` has an
@@ -472,6 +484,7 @@ What it says:
 | F10 | Where the arithmetic lives | **decided:** the float logic in FullFloat, integer word operations and a public `RoundAway` in FullInt (§6), dependency `>=`, the family's word order most significant first |
 | F11 | The precision of integers and constants | **decided 2026-12-28: rule N (§4)**: the larger of the two wins, no flag; what nobody sized has the default. Y and P may be tried later in branches of their own, on stage 4's programs |
 | F12 | C++ at once, or later | **decided 2026-12-28: C++ from stage 5**, when the base is settled (principle 6) |
+| F13 | **How a precision is given** (the family's Q21: an `int` that may mean an argument or a precision, `Log(x, 2)`, `Round(x, 3)`, `Pow(x, 2)`) | **open, the owner's direction 2027-01-01: a separate `Precision` parameter type** (clearer and safer; the compiler tells it from an argument, the unit is seen: bits or digits). Longer to write, so with it a way not to write it each time is to be designed, as FullDecimal plans: **a default or a scope the `Precision` parameter can take its value from**. That touches F1 (no ambient setting; a scope was rejected in §4 because a result then depends on hidden state): to be weighed again, with FullDecimal's rules for a later setting (its O4). Details, one type for the family or one per package, and whether plain `int bits` stays on the operations without a second integer: before stage 4, together with the FullDecimal session |
 
 ## 10. Plan
 

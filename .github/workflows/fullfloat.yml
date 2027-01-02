@@ -1,0 +1,64 @@
+# FullFloat (docs/FULLFLOAT_DESIGN.md): on a push / pull request to master that touches FullFloat/
+# or the FullInt it builds on, and by hand.
+# - vectors: the golden vectors regenerated (gmpy2 = MPFR, outputs only) and compared with the
+#   committed files; the generator's independent integer reference runs again;
+# - dotnet: FullFloat.Tests (the vectors in both paths, the compact path against the reference
+#   path, the operators, the conversions) on Linux net8.0 and Windows net8.0 + net48, and on
+#   Windows in a 32-bit process (net48).
+# MPFR is a test dependency only. There is no C++ yet (the design's stage 5).
+name: FullFloat
+
+on:
+  push:
+    branches: [ master ]
+    paths: [ 'FullFloat/**', 'FullInt.Core/**', 'FullInt.Cpp/**', 'FullInt.Asm/**', '.github/workflows/fullfloat.yml' ]
+  pull_request:
+    branches: [ master ]
+    paths: [ 'FullFloat/**', 'FullInt.Core/**', 'FullInt.Cpp/**', 'FullInt.Asm/**', '.github/workflows/fullfloat.yml' ]
+  workflow_dispatch:
+
+concurrency:
+  group: fullfloat-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  vectors:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3 python3-gmpy2
+      - name: The generator - regenerate and compare with the committed vectors
+        # (another gmpy2 / MPFR than the one that wrote them; the versions line is not compared)
+        run: python3 FullFloat/tools/gen_vectors.py --check
+
+  dotnet:
+    name: .NET ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-24.04, windows-2025 ]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9   # v4.3.1
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Tools (the FullInt native library of this machine)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nasm ninja-build
+      - name: FullFloat.Tests (net8.0)
+        run: dotnet test FullFloat/FullFloat.Tests -c Release -f net8.0
+      - name: FullFloat.Tests (net48)
+        if: runner.os == 'Windows'
+        run: dotnet test FullFloat/FullFloat.Tests -c Release -f net48
+      - name: FullFloat.Tests (net48) in a 32-bit process
+        if: runner.os == 'Windows'
+        run: dotnet test FullFloat/FullFloat.Tests -c Release -f net48 -p:Platform=x86

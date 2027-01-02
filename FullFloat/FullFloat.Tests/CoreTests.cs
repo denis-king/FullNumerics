@@ -22,12 +22,13 @@ public class CoreTests
     public void DefaultIsPositiveZeroAtTheDefaultPrecision()
     {
         FullFloat x = default;
-        Assert.IsTrue(FullFloat.IsZero(x));
-        Assert.IsFalse(FullFloat.IsNegative(x));
+        Assert.IsTrue(x.IsZero);
+        Assert.IsFalse(x.IsNegative);
         Assert.AreEqual(128, D);
         Assert.AreEqual(D, x.Precision);
         Assert.AreEqual("0", x.ToString());
-        Assert.AreEqual(32, System.Runtime.CompilerServices.Unsafe.SizeOf<FullFloat>());
+        // a reference and 24 bytes of fields: 32 bytes in a 64-bit process, 28 in a 32-bit one
+        Assert.AreEqual(24 + IntPtr.Size, System.Runtime.CompilerServices.Unsafe.SizeOf<FullFloat>());
     }
 
     [TestMethod]
@@ -193,9 +194,9 @@ public class CoreTests
         foreach (long v in values)
         {
             FullFloat x = v;
-            if (v == 0) { Assert.IsTrue(FullFloat.IsZero(x)); continue; }
+            if (v == 0) { Assert.IsTrue(x.IsZero); continue; }
             var (m, e) = x.ToParts();
-            Assert.AreEqual(new FullInt(v), FullFloat.IsNegative(x) ? -(m << (int)e) : m << (int)e, v.ToString());
+            Assert.AreEqual(new FullInt(v), x.IsNegative ? -(m << (int)e) : m << (int)e, v.ToString());
             Assert.IsTrue(x == (FullFloat)new FullInt(v));
             Assert.AreEqual(x.GetHashCode(), ((FullFloat)new FullInt(v)).GetHashCode());
         }
@@ -325,9 +326,16 @@ public class CoreTests
 
     private static long NextBits52(Random rng) => (((long)rng.Next() << 21) ^ rng.Next()) & ((1L << 52) - 1);
 
+    // .NET Framework in a 32-bit process computes doubles on the x87 unit: a subnormal result of
+    // * or / is rounded twice there (to 53 bits, then to the subnormal's fewer bits), so the machine
+    // is not a reference for those; everywhere else it is
+    private static readonly bool X87 = IntPtr.Size == 4 &&
+        System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription.StartsWith(".NET Framework", StringComparison.Ordinal);
+
     private static void SameDouble(double expected, double got, string what)
     {
         if (double.IsNaN(expected)) { Assert.IsTrue(double.IsNaN(got), what); return; }
+        if (X87 && (what[0] == '*' || what[0] == '/') && Math.Abs(expected) < 2.2250738585072014E-308 && expected != 0) return;
         Assert.AreEqual(BitConverter.DoubleToInt64Bits(expected), BitConverter.DoubleToInt64Bits(got),
             what + ": expected " + expected.ToString("R", CultureInfo.InvariantCulture) + ", got " + got.ToString("R", CultureInfo.InvariantCulture));
     }

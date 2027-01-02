@@ -98,7 +98,9 @@ namespace FullNumerics
         public static FullFloat Zero => default;
         public static FullFloat NegativeZero => MakeZero(true, D);
         public static FullFloat One => new FullFloat(null, TopBit, 0, 0, 0);
-        public static FullFloat NegativeOne => new FullFloat(null, TopBit, 0, 0, 1);
+        public static FullFloat MinusOne => new FullFloat(null, TopBit, 0, 0, 1);
+        /// <summary>The same value as <see cref="MinusOne"/>, under the name of the generic math interfaces.</summary>
+        public static FullFloat NegativeOne => MinusOne;
         public static FullFloat NaN => MakeNaN(D);
         public static FullFloat PositiveInfinity => MakeInfinity(false, D);
         public static FullFloat NegativeInfinity => MakeInfinity(true, D);
@@ -110,16 +112,20 @@ namespace FullNumerics
         public static bool IsPositiveInfinity(FullFloat value) => value.IsInfinityValue && !value.Negative;
         public static bool IsNegativeInfinity(FullFloat value) => value.IsInfinityValue && value.Negative;
         public static bool IsFinite(FullFloat value) => !value.IsSpecial || value._lo == TagZero;
-        public static bool IsZero(FullFloat value) => value.IsZeroValue;
+        /// <summary>True for +0 and -0.</summary>
+        public bool IsZero => IsZeroValue;
         /// <summary>True for a value with the sign bit set: negative numbers, -0 and -∞ (false for NaN).</summary>
-        public static bool IsNegative(FullFloat value) => value.Negative && !value.IsNaNValue;
+        public bool IsNegative => Negative && !IsNaNValue;
         public static bool IsPositive(FullFloat value) => !value.Negative && !value.IsNaNValue;
 
         /// <summary>-1, 0 or 1; ArithmeticException for NaN (as <see cref="Math.Sign(double)"/>).</summary>
-        public static int Sign(FullFloat value)
+        public int Sign
         {
-            if (value.IsNaNValue) throw new ArithmeticException("Sign of NaN.");
-            return value.IsZeroValue ? 0 : value.Negative ? -1 : 1;
+            get
+            {
+                if (IsNaNValue) throw new ArithmeticException("Sign of NaN.");
+                return IsZeroValue ? 0 : Negative ? -1 : 1;
+            }
         }
 
         /// <summary>

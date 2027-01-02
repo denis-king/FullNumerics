@@ -92,6 +92,92 @@ namespace FullNumerics
             return x.RoundTo(x.Negative, bits, mode);
         }
 
+        // ---- to integers: truncated toward zero; OverflowException for NaN, ∞ and a value out of the
+        //      target's range, as FullInt and FullDecimal (without these operators a cast compiles
+        //      through double and loses bits silently) ----
+
+        private static OverflowException IntegerOverflow() =>
+            new OverflowException("FullFloat: the value is out of the target type's range (or NaN, or infinite).");
+
+        // the integer part of the magnitude in two words; false when it needs more than 128 bits
+        private bool TruncatedMagnitude(out ulong hi, out ulong lo)
+        {
+            if (IsNaNValue || IsInfinityValue) throw IntegerOverflow();
+            hi = 0; lo = 0;
+            if (IsZeroValue || _exp < 0) return true;
+            if (_exp > 127) return false;
+            ulong w0 = Word(0), w1 = WordCount > 1 ? Word(1) : 0;
+            int shift = 127 - _exp;                     // (w0:w1) >> shift
+            if (shift >= 64) lo = w0 >> (shift - 64);
+            else if (shift == 0) { hi = w0; lo = w1; }
+            else { hi = w0 >> shift; lo = (w0 << (64 - shift)) | (w1 >> shift); }
+            return true;
+        }
+
+        private long ToSigned(long min, long max)
+        {
+            if (!TruncatedMagnitude(out ulong hi, out ulong lo) || hi != 0) throw IntegerOverflow();
+            if (Negative)
+            {
+                if (lo > (ulong)(-(min + 1)) + 1) throw IntegerOverflow();
+                return (long)(0 - lo);
+            }
+            if (lo > (ulong)max) throw IntegerOverflow();
+            return (long)lo;
+        }
+
+        private ulong ToUnsigned(ulong max)
+        {
+            if (!TruncatedMagnitude(out ulong hi, out ulong lo) || hi != 0 || lo > max || (Negative && lo != 0)) throw IntegerOverflow();
+            return lo;
+        }
+
+        public static explicit operator sbyte(FullFloat value) => (sbyte)value.ToSigned(sbyte.MinValue, sbyte.MaxValue);
+        public static explicit operator byte(FullFloat value) => (byte)value.ToUnsigned(byte.MaxValue);
+        public static explicit operator short(FullFloat value) => (short)value.ToSigned(short.MinValue, short.MaxValue);
+        public static explicit operator ushort(FullFloat value) => (ushort)value.ToUnsigned(ushort.MaxValue);
+        public static explicit operator char(FullFloat value) => (char)value.ToUnsigned(char.MaxValue);
+        public static explicit operator int(FullFloat value) => (int)value.ToSigned(int.MinValue, int.MaxValue);
+        public static explicit operator uint(FullFloat value) => (uint)value.ToUnsigned(uint.MaxValue);
+        public static explicit operator long(FullFloat value) => value.ToSigned(long.MinValue, long.MaxValue);
+        public static explicit operator ulong(FullFloat value) => value.ToUnsigned(ulong.MaxValue);
+        public static explicit operator nint(FullFloat value) =>
+            (nint)value.ToSigned(IntPtr.Size == 8 ? long.MinValue : int.MinValue, IntPtr.Size == 8 ? long.MaxValue : int.MaxValue);
+        public static explicit operator nuint(FullFloat value) =>
+            (nuint)value.ToUnsigned(IntPtr.Size == 8 ? ulong.MaxValue : uint.MaxValue);
+
+#if NET8_0_OR_GREATER
+        public static explicit operator Int128(FullFloat value)
+        {
+            if (!value.TruncatedMagnitude(out ulong hi, out ulong lo)) throw IntegerOverflow();
+            UInt128 m = new UInt128(hi, lo);
+            UInt128 top = (UInt128)1 << 127;
+            if (value.Negative)
+            {
+                if (m > top) throw IntegerOverflow();
+                return m == top ? Int128.MinValue : -(Int128)m;
+            }
+            if (m >= top) throw IntegerOverflow();
+            return (Int128)m;
+        }
+
+        public static explicit operator UInt128(FullFloat value)
+        {
+            if (!value.TruncatedMagnitude(out ulong hi, out ulong lo) || (value.Negative && (hi | lo) != 0)) throw IntegerOverflow();
+            return new UInt128(hi, lo);
+        }
+#endif
+
+        /// <summary>The integer part (truncated toward zero), every bit of it. OverflowException for NaN and ∞.</summary>
+        public static explicit operator FullInt(FullFloat value)
+        {
+            if (value.IsNaNValue || value.IsInfinityValue) throw IntegerOverflow();
+            if (value.IsZeroValue || value._exp < 0) return new FullInt(0);
+            FullInt m = value.Magnitude(out long e);
+            m = e >= 0 ? m << checked((int)e) : m >> checked((int)-e);
+            return value.Negative ? -m : m;
+        }
+
         // ---- to double and float ----
 
         public static explicit operator double(FullFloat value)

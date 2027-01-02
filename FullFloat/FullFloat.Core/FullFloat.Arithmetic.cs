@@ -11,32 +11,32 @@ namespace FullNumerics
     {
         // ---- addition, subtraction ----
 
-        public static FullFloat Add(FullFloat a, FullFloat b) => AddCore(a, b, false, ResultPrecision(a, b), RoundingMode.HalfEven);
+        public static FullFloat Add(FullFloat left, FullFloat right) => AddCore(left, right, false, ResultPrecision(left, right), RoundingMode.HalfEven);
 
-        public static FullFloat Add(FullFloat a, FullFloat b, RoundingMode mode)
+        public static FullFloat Add(FullFloat left, FullFloat right, RoundingMode mode)
         {
             CheckMode(mode);
-            return AddCore(a, b, false, ResultPrecision(a, b), mode);
+            return AddCore(left, right, false, ResultPrecision(left, right), mode);
         }
 
-        public static FullFloat Add(FullFloat a, FullFloat b, int bits, RoundingMode mode = RoundingMode.HalfEven)
+        public static FullFloat Add(FullFloat left, FullFloat right, int bits, RoundingMode mode = RoundingMode.HalfEven)
         {
             CheckBits(bits); CheckMode(mode);
-            return AddCore(a, b, false, bits, mode);
+            return AddCore(left, right, false, bits, mode);
         }
 
-        public static FullFloat Subtract(FullFloat a, FullFloat b) => AddCore(a, b, true, ResultPrecision(a, b), RoundingMode.HalfEven);
+        public static FullFloat Subtract(FullFloat left, FullFloat right) => AddCore(left, right, true, ResultPrecision(left, right), RoundingMode.HalfEven);
 
-        public static FullFloat Subtract(FullFloat a, FullFloat b, RoundingMode mode)
+        public static FullFloat Subtract(FullFloat left, FullFloat right, RoundingMode mode)
         {
             CheckMode(mode);
-            return AddCore(a, b, true, ResultPrecision(a, b), mode);
+            return AddCore(left, right, true, ResultPrecision(left, right), mode);
         }
 
-        public static FullFloat Subtract(FullFloat a, FullFloat b, int bits, RoundingMode mode = RoundingMode.HalfEven)
+        public static FullFloat Subtract(FullFloat left, FullFloat right, int bits, RoundingMode mode = RoundingMode.HalfEven)
         {
             CheckBits(bits); CheckMode(mode);
-            return AddCore(a, b, true, bits, mode);
+            return AddCore(left, right, true, bits, mode);
         }
 
         // a + b, or a - b when negateB
@@ -64,6 +64,15 @@ namespace FullNumerics
         // ±ia·2^ea ± ib·2^eb rounded once; ia, ib > 0 (ia may be an unnormalized product: the fused multiply-add)
         private static FullFloat SumExact(bool na, FullInt ia, long ea, bool nb, FullInt ib, long eb, int bits, RoundingMode mode)
         {
+            if (!ExactSum(na, ia, ea, nb, ib, eb, bits, out bool negative, out FullInt sum, out long e))
+                return MakeZero(ZeroSumSign(na, nb, mode), bits);
+            return FromExact(negative, sum, e, false, bits, mode);
+        }
+
+        // ±ia·2^ea ± ib·2^eb as ±sum·2^e, exact for every rounding to `bits` (a far smaller term is
+        // replaced by one that rounds alike); false for an exact zero
+        private static bool ExactSum(bool na, FullInt ia, long ea, bool nb, FullInt ib, long eb, int bits, out bool negative, out FullInt sum, out long e)
+        {
             long topA = ia.GetBitLength() - 1 + ea, topB = ib.GetBitLength() - 1 + eb;
             if (topB > topA)
             {
@@ -78,28 +87,37 @@ namespace FullNumerics
             {
                 ib = FullInt.One; eb = unit - 1;
             }
-            long e = Math.Min(ea, eb);
+            e = Math.Min(ea, eb);
             FullInt x = ia << checked((int)(ea - e)), y = ib << checked((int)(eb - e));
-            FullInt sum = (na ? -x : x) + (nb ? -y : y);
-            if (sum.IsZero) return MakeZero(ZeroSumSign(na, nb, mode), bits);
-            bool negative = sum.IsNegative;
-            return FromExact(negative, negative ? -sum : sum, e, false, bits, mode);
+            sum = (na ? -x : x) + (nb ? -y : y);
+            negative = sum.IsNegative;
+            if (negative) sum = -sum;
+            return !sum.IsZero;
+        }
+
+        // ±(numerator·2^e / denominator) rounded once: the quotient with at least bits + 2 bits, the
+        // remainder as the sticky bit. numerator, denominator > 0
+        private static FullFloat QuotientExact(bool negative, FullInt numerator, long e, FullInt denominator, int bits, RoundingMode mode)
+        {
+            long shift = Math.Max(0, bits + 2L + denominator.GetBitLength() - numerator.GetBitLength());
+            var (q, r) = FullInt.DivRem(numerator << checked((int)shift), denominator);
+            return FromExact(negative, q, e - shift, !r.IsZero, bits, mode);
         }
 
         // ---- multiplication ----
 
-        public static FullFloat Multiply(FullFloat a, FullFloat b) => MultiplyCore(a, b, ResultPrecision(a, b), RoundingMode.HalfEven);
+        public static FullFloat Multiply(FullFloat left, FullFloat right) => MultiplyCore(left, right, ResultPrecision(left, right), RoundingMode.HalfEven);
 
-        public static FullFloat Multiply(FullFloat a, FullFloat b, RoundingMode mode)
+        public static FullFloat Multiply(FullFloat left, FullFloat right, RoundingMode mode)
         {
             CheckMode(mode);
-            return MultiplyCore(a, b, ResultPrecision(a, b), mode);
+            return MultiplyCore(left, right, ResultPrecision(left, right), mode);
         }
 
-        public static FullFloat Multiply(FullFloat a, FullFloat b, int bits, RoundingMode mode = RoundingMode.HalfEven)
+        public static FullFloat Multiply(FullFloat left, FullFloat right, int bits, RoundingMode mode = RoundingMode.HalfEven)
         {
             CheckBits(bits); CheckMode(mode);
-            return MultiplyCore(a, b, bits, mode);
+            return MultiplyCore(left, right, bits, mode);
         }
 
         private static FullFloat MultiplyCore(in FullFloat a, in FullFloat b, int bits, RoundingMode mode)
@@ -119,18 +137,18 @@ namespace FullNumerics
 
         // ---- division ----
 
-        public static FullFloat Divide(FullFloat a, FullFloat b) => DivideCore(a, b, ResultPrecision(a, b), RoundingMode.HalfEven);
+        public static FullFloat Divide(FullFloat left, FullFloat right) => DivideCore(left, right, ResultPrecision(left, right), RoundingMode.HalfEven);
 
-        public static FullFloat Divide(FullFloat a, FullFloat b, RoundingMode mode)
+        public static FullFloat Divide(FullFloat left, FullFloat right, RoundingMode mode)
         {
             CheckMode(mode);
-            return DivideCore(a, b, ResultPrecision(a, b), mode);
+            return DivideCore(left, right, ResultPrecision(left, right), mode);
         }
 
-        public static FullFloat Divide(FullFloat a, FullFloat b, int bits, RoundingMode mode = RoundingMode.HalfEven)
+        public static FullFloat Divide(FullFloat left, FullFloat right, int bits, RoundingMode mode = RoundingMode.HalfEven)
         {
             CheckBits(bits); CheckMode(mode);
-            return DivideCore(a, b, bits, mode);
+            return DivideCore(left, right, bits, mode);
         }
 
         private static FullFloat DivideCore(in FullFloat a, in FullFloat b, int bits, RoundingMode mode)
@@ -146,26 +164,23 @@ namespace FullNumerics
             }
             if (IsCompactCase(a, b, bits)) return DivideCompact(a, b, bits, mode);
             FullInt ia = a.Magnitude(out long ea), ib = b.Magnitude(out long eb);
-            // the quotient with at least bits + 2 bits; the remainder is the sticky bit
-            long shift = Math.Max(0, bits + 2L + ib.GetBitLength() - ia.GetBitLength());
-            var (q, r) = FullInt.DivRem(ia << checked((int)shift), ib);
-            return FromExact(negative, q, ea - eb - shift, !r.IsZero, bits, mode);
+            return QuotientExact(negative, ia, ea - eb, ib, bits, mode);
         }
 
         // ---- square root ----
 
-        public static FullFloat Sqrt(FullFloat x) => SqrtCore(x, x.Precision, RoundingMode.HalfEven);
+        public static FullFloat Sqrt(FullFloat value) => SqrtCore(value, value.Precision, RoundingMode.HalfEven);
 
-        public static FullFloat Sqrt(FullFloat x, RoundingMode mode)
+        public static FullFloat Sqrt(FullFloat value, RoundingMode mode)
         {
             CheckMode(mode);
-            return SqrtCore(x, x.Precision, mode);
+            return SqrtCore(value, value.Precision, mode);
         }
 
-        public static FullFloat Sqrt(FullFloat x, int bits, RoundingMode mode = RoundingMode.HalfEven)
+        public static FullFloat Sqrt(FullFloat value, int bits, RoundingMode mode = RoundingMode.HalfEven)
         {
             CheckBits(bits); CheckMode(mode);
-            return SqrtCore(x, bits, mode);
+            return SqrtCore(value, bits, mode);
         }
 
         private static FullFloat SqrtCore(in FullFloat x, int bits, RoundingMode mode)
@@ -189,19 +204,19 @@ namespace FullNumerics
 
         // ---- fused multiply-add: a·b + c with one rounding ----
 
-        public static FullFloat FusedMultiplyAdd(FullFloat a, FullFloat b, FullFloat c) =>
-            FmaCore(a, b, c, Math.Max(ResultPrecision(a, b), c.Precision), RoundingMode.HalfEven);
+        public static FullFloat FusedMultiplyAdd(FullFloat left, FullFloat right, FullFloat addend) =>
+            FmaCore(left, right, addend, Math.Max(ResultPrecision(left, right), addend.Precision), RoundingMode.HalfEven);
 
-        public static FullFloat FusedMultiplyAdd(FullFloat a, FullFloat b, FullFloat c, RoundingMode mode)
+        public static FullFloat FusedMultiplyAdd(FullFloat left, FullFloat right, FullFloat addend, RoundingMode mode)
         {
             CheckMode(mode);
-            return FmaCore(a, b, c, Math.Max(ResultPrecision(a, b), c.Precision), mode);
+            return FmaCore(left, right, addend, Math.Max(ResultPrecision(left, right), addend.Precision), mode);
         }
 
-        public static FullFloat FusedMultiplyAdd(FullFloat a, FullFloat b, FullFloat c, int bits, RoundingMode mode = RoundingMode.HalfEven)
+        public static FullFloat FusedMultiplyAdd(FullFloat left, FullFloat right, FullFloat addend, int bits, RoundingMode mode = RoundingMode.HalfEven)
         {
             CheckBits(bits); CheckMode(mode);
-            return FmaCore(a, b, c, bits, mode);
+            return FmaCore(left, right, addend, bits, mode);
         }
 
         private static FullFloat FmaCore(in FullFloat a, in FullFloat b, in FullFloat c, int bits, RoundingMode mode)
@@ -228,10 +243,10 @@ namespace FullNumerics
         // ---- sign ----
 
         /// <summary>-x: exact, the sign of zero and ∞ flips too.</summary>
-        public static FullFloat Negate(FullFloat x) => x.WithSign(!x.Negative);
+        public static FullFloat Negate(FullFloat value) => value.WithSign(!value.Negative);
 
         /// <summary>|x|: exact.</summary>
-        public static FullFloat Abs(FullFloat x) => x.WithSign(false);
+        public static FullFloat Abs(FullFloat value) => value.WithSign(false);
 
         // ---- operators ----
 

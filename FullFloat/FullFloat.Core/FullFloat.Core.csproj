@@ -14,7 +14,16 @@
     <!-- not every public member has an XML comment yet -->
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <Deterministic>true</Deterministic>
+    <!-- not released: without a version the assembly would call itself 1.0.0.0 -->
+    <Version>0.1.0-dev</Version>
     <IsPackable>false</IsPackable>
+    <!-- the family's strong name (FullInt.snk, public on purpose: an identity for .NET Framework's
+         signed apps, not security). From the first build: adding it after a release changes the
+         assembly's identity -->
+    <SignAssembly>true</SignAssembly>
+    <AssemblyOriginatorKeyFile>$(MSBuildThisFileDirectory)..\..\FullInt.snk</AssemblyOriginatorKeyFile>
+    <!-- FullInt.snk's public key: the tests are signed with the same key -->
+    <FullIntPublicKey>0024000004800000940000000602000000240000525341310004000001000100eda7421fe1d5523e7711d4a93027542828cdd48123295f17b0b4cf97f08bf6e0365a3eddc0a4ab75dc597d8129f1640b1ddded3968ca7f6b9881b9f23601efd9587a32b2b0271bb0f7b47f52017eca8b6ee50ffcd15c2e0c851350aad17fb91d9650e6c4d44bbcbfd4d2750dad33cda04743c385342979f4d34caee5062509c6</FullIntPublicKey>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.0'">
@@ -34,7 +43,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="FullFloat.Tests" />
+    <InternalsVisibleTo Include="FullFloat.Tests" Key="$(FullIntPublicKey)" />
   </ItemGroup>
 
 </Project>
